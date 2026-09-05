@@ -345,6 +345,8 @@ public class PlaaniseppApp extends Application {
     private VBox sidebar;
     private Label mapToolStatusLabel;
     private Label planTitleLabel;
+    private static final String EYE_ICON = "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
+    private static final String LOCK_ICON = "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z";
     private Label saveStatusLabel;
     private HBox selectionToolbar;
     private TextField toolbarName;
@@ -774,6 +776,16 @@ public class PlaaniseppApp extends Application {
                 || isPlacementPending()
                 || addingCablePoint
                 || measuringActive) {
+            return;
+        }
+        if (event.getCode() == KeyCode.A && event.isControlDown() && !event.isAltDown() && !event.isShiftDown()) {
+            boolean modalOpen = javafx.stage.Window.getWindows().stream().anyMatch(window ->
+                    window instanceof Stage dialog && dialog != stage && dialog.isShowing()
+                            && dialog.getModality() != javafx.stage.Modality.NONE);
+            if (!modalOpen && workspaceSplit.getItems().contains(workspaceSidebar) && objectListSection.isExpanded()) {
+                selectAllDisplayedRows();
+                event.consume();
+            }
             return;
         }
         if (event.getCode() == KeyCode.V
@@ -1339,6 +1351,7 @@ public class PlaaniseppApp extends Application {
                 Ctrl+C / Ctrl+V        kopeeri / kleebi objekt
                 Ctrl+L                 lukusta või eemalda lukustus
                 Ctrl+H                 peida või kuva objekt
+                Ctrl+A                 vali kõik aktiivse külgloendi objektiread ja kaablid
                 Delete                 kustuta objekt
 
                 Lisamine (menüü järjestuses)
@@ -1655,13 +1668,15 @@ public class PlaaniseppApp extends Application {
             autoApplySelectedName();
         });
         toolbarSelectionCount = new Label();
-        toolbarLock = new Button();
+        toolbarLock = objectStateIconButton(LOCK_ICON, false, "Lukusta valitud objektid", () -> {});
+        toolbarLock.setFocusTraversable(true);
         toolbarLock.setOnAction(event -> {
             lockedCheckBox.setSelected(!allSelectedObjectsLocked());
             updateSelectedLock();
             refreshDetails();
         });
-        toolbarVisibility = new Button();
+        toolbarVisibility = objectStateIconButton(EYE_ICON, true, "Peida valitud objektid", () -> {});
+        toolbarVisibility.setFocusTraversable(true);
         toolbarVisibility.setOnAction(event -> toggleSelectedObjectsHidden());
         toolbarOpacity = new Slider(0, 100, 100);
         toolbarOpacity.setPrefWidth(85);
@@ -1691,10 +1706,12 @@ public class PlaaniseppApp extends Application {
         toolbarSelectionCount.setText(count + " objekti");
         if (!toolbarName.isFocused() || !selectedObject.id().equals(toolbarObjectId)) toolbarName.setText(selectedObject.name());
         toolbarObjectId = selectedObject.id();
-        toolbarLock.setText(allSelectedObjectsLocked() ? "Ava lukk" : "Lukusta");
-        toolbarLock.setTooltip(new Tooltip("Muuda objekti enda lukku; grupilukk jääb kehtima · Ctrl+L"));
-        toolbarVisibility.setText(allSelectedObjectsHidden() ? "Näita" : "Peida");
-        toolbarVisibility.setTooltip(new Tooltip("Muuda objektide nähtavust · Ctrl+H"));
+        UiTheme.state(toolbarLock, "state-active", allSelectedObjectsLocked());
+        toolbarLock.setAccessibleText(allSelectedObjectsLocked() ? "Ava valitud objektide lukud" : "Lukusta valitud objektid");
+        toolbarLock.setTooltip(new Tooltip(toolbarLock.getAccessibleText() + " · grupilukk jääb kehtima · Ctrl+L"));
+        UiTheme.state(toolbarVisibility, "state-active", !allSelectedObjectsHidden());
+        toolbarVisibility.setAccessibleText(allSelectedObjectsHidden() ? "Näita valitud objekte" : "Peida valitud objektid");
+        toolbarVisibility.setTooltip(new Tooltip(toolbarVisibility.getAccessibleText() + " · Ctrl+H"));
         if (!toolbarOpacity.isValueChanging()) setOpacitySliderValue(toolbarOpacity, selectedObject.opacity() * 100);
         boolean mixedOpacity = selectedObjects().stream().mapToDouble(PlannerObject::opacity).distinct().count() > 1;
         toolbarOpacityValue.setText(mixedOpacity ? "Erinev" : opacityPercentageText(toolbarOpacity.getValue()));
@@ -2111,7 +2128,8 @@ public class PlaaniseppApp extends Application {
         mapScrollPane.setPannable(true);
         mapScrollPane.setFitToWidth(false);
         mapScrollPane.setFitToHeight(false);
-        mapScrollPane.setStyle("-fx-background: #eef1ec;");
+        UiTheme.installWorkspaceFrame(mapScrollPane);
+        mapScrollPane.getStyleClass().add("map-workspace");
         mapScrollPane.viewportBoundsProperty().addListener((observable, oldBounds, newBounds) -> {
             if (newBounds.getWidth() > 1 && newBounds.getHeight() > 1) {
                 applyZoomScale();
@@ -2648,14 +2666,14 @@ public class PlaaniseppApp extends Application {
     private HBox createObjectGroupRow(Button toggleButton, String groupStateKey, Label groupLabel) {
         boolean groupVisible = !plan.hiddenGroups().contains(groupStateKey);
         Button visibilityButton = objectStateIconButton(
-                "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+                EYE_ICON,
                 groupVisible,
                 groupVisible ? "Peida grupp kaardilt" : "Kuva grupp kaardil",
                 () -> setGroupVisible(groupStateKey, !groupVisible)
         );
         boolean groupLocked = plan.isGroupLocked(groupStateKey);
         Button lockButton = objectStateIconButton(
-                "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z",
+                LOCK_ICON,
                 groupLocked,
                 groupLocked ? "Eemalda grupi lukustus" : "Lukusta grupp",
                 () -> setGroupLocked(groupStateKey, !groupLocked)
@@ -2832,7 +2850,7 @@ public class PlaaniseppApp extends Application {
                 detailLabel.getStyleClass().add("row-detail");
                 Node colorSwatch = objectTypeSwatch(item.object(), item.visible());
                 Button visibilityButton = objectStateIconButton(
-                        "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+                        EYE_ICON,
                         !item.object().hidden(),
                         item.object().hidden() ? "Kuva objekt kaardil" : "Peida objekt kaardilt",
                         () -> setObjectHidden(item, !item.object().hidden())
@@ -2844,7 +2862,7 @@ public class PlaaniseppApp extends Application {
                                 : "Lukustatud grupi kaudu; vajutus lisab objektile isikliku luku"
                         : individuallyLocked ? "Eemalda objekti lukustus" : "Lukusta objekt";
                 Button lockButton = objectStateIconButton(
-                        "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z",
+                        LOCK_ICON,
                         individuallyLocked || lockedByGroup,
                         lockTooltip,
                         () -> setObjectLocked(item.object(), !item.object().locked()),
@@ -3185,18 +3203,18 @@ public class PlaaniseppApp extends Application {
         Label detailLabel = new Label(layerEntryDetailText(entry));
         detailLabel.getStyleClass().add("row-detail");
         Button visibilityButton = objectStateIconButton(
-                "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+                EYE_ICON,
                 !hidden,
                 hidden ? "Kuva kaabel kaardil" : "Peida kaabel kaardilt",
                 () -> setCableHidden(connection.id(), !hidden));
         Button lockButton = objectStateIconButton(
-                "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z",
+                LOCK_ICON,
                 locked || lockedByGroup,
                 locked ? "Eemalda kaabli lukustus" : "Lukusta kaabel",
                 () -> setCableLocked(connection.id(), !locked),
                 UiTheme.lockTone(locked, lockedByGroup));
         return UiTheme.listRow(visibilityButton, lockButton,
-                objectListColorSwatch(layerEntryColorHex(entry), !isCableHidden(connection.id())),
+                new HBox(4, ObjectTypeIcon.CABLE.graphic(), objectListColorSwatch(layerEntryColorHex(entry), !isCableHidden(connection.id()))),
                 nameLabel, detailLabel);
     }
 
@@ -3425,14 +3443,14 @@ public class PlaaniseppApp extends Application {
         detailLabel.getStyleClass().add("row-detail");
         Node colorSwatch = objectTypeSwatch(object, item.visible());
         Button visibilityButton = objectStateIconButton(
-                "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+                EYE_ICON,
                 !object.hidden(),
                 object.hidden() ? "Kuva objekt kaardil" : "Peida objekt kaardilt",
                 () -> setObjectHidden(item, !object.hidden())
         );
         boolean individuallyLocked = object.locked();
         Button lockButton = objectStateIconButton(
-                "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z",
+                LOCK_ICON,
                 individuallyLocked || lockedByGroup,
                 individuallyLocked ? "Eemalda objekti lukustus" : "Lukusta objekt",
                 () -> setObjectLocked(object, !object.locked()),
@@ -7378,7 +7396,7 @@ public class PlaaniseppApp extends Application {
     ) {
     }
 
-    private record TextReferenceVisual(TextObject textObject, PlannerObject source, Line line, Circle anchor) {
+    private record TextReferenceVisual(TextObject textObject, PlannerObject source, Line line, Circle anchor, Region textBox) {
     }
 
     private record RotationDragState(
@@ -8479,7 +8497,6 @@ public class PlaaniseppApp extends Application {
                 );
                 referenceLine.setMouseTransparent(true);
                 mapPane.getChildren().add(referenceLine);
-                textReferenceVisuals.put(object.id(), new TextReferenceVisual(object, referenceSource, referenceLine, null));
             }
         }
         VBox textBox = new VBox(3 * boxScale);
@@ -8523,14 +8540,21 @@ public class PlaaniseppApp extends Application {
         makeSelectable(textBox, object);
         makeDraggable(textBox, object);
         mapPane.getChildren().add(textBox);
-        if (referenceLine != null && referenceSource != null && isSelected(object)) {
-            addTextReferenceLineAnchor(object, referenceSource, referenceLine);
-        }
         textBox.applyCss();
         double textBoxWidth = Math.min(260 * boxScale, Math.max(1, textBox.prefWidth(-1)));
         double textBoxHeight = Math.max(1, textBox.prefHeight(textBoxWidth));
         textBox.resize(textBoxWidth, textBoxHeight);
         textBox.setRotate(object.rotationDegrees());
+        if (referenceLine != null && referenceSource != null) {
+            TextReferenceVisual visual = new TextReferenceVisual(object, referenceSource, referenceLine, null, textBox);
+            textReferenceVisuals.put(object.id(), visual);
+            updateTextReferenceVisual(visual);
+            textBox.localToParentTransformProperty().addListener((observable, oldTransform, newTransform) ->
+                    updateTextReferenceVisual(visual));
+            textBox.layoutBoundsProperty().addListener((observable, oldBounds, newBounds) ->
+                    updateTextReferenceVisual(visual));
+            if (isSelected(object)) addTextReferenceLineAnchor(object, referenceSource, referenceLine);
+        }
         addRotationHandleIfActive(
                 object,
                 new Position(
@@ -8545,7 +8569,7 @@ public class PlaaniseppApp extends Application {
 
     private void addTextReferenceLineAnchor(TextObject textObject, PlannerObject source, Line referenceLine) {
         double scale = Math.max(zoomLevel, 0.1);
-        Circle anchor = new Circle(referenceLine.getStartX(), referenceLine.getStartY(), 6 / scale);
+        Circle anchor = new Circle(referenceLine.getEndX(), referenceLine.getEndY(), 6 / scale);
         anchor.setFill(Color.WHITE);
         anchor.setStroke(Color.web("#2563eb"));
         anchor.setStrokeWidth(2 / scale);
@@ -8560,8 +8584,7 @@ public class PlaaniseppApp extends Application {
                     point.getX() - source.position().x(),
                     point.getY() - source.position().y()
             ));
-            referenceLine.setStartX(point.getX());
-            referenceLine.setStartY(point.getY());
+            updateTextReferenceVisual(textReferenceVisuals.get(textObject.id()));
             anchor.setCenterX(point.getX());
             anchor.setCenterY(point.getY());
             event.consume();
@@ -8572,7 +8595,8 @@ public class PlaaniseppApp extends Application {
             event.consume();
         });
         mapPane.getChildren().add(anchor);
-        textReferenceVisuals.put(textObject.id(), new TextReferenceVisual(textObject, source, referenceLine, anchor));
+        textReferenceVisuals.put(textObject.id(), new TextReferenceVisual(textObject, source, referenceLine, anchor,
+                textReferenceVisuals.get(textObject.id()).textBox()));
         anchor.toFront();
     }
 
@@ -9089,13 +9113,11 @@ public class PlaaniseppApp extends Application {
 
     private void updateTextReferenceVisual(TextReferenceVisual visual) {
         Position offset = visual.textObject().referenceLineSourceOffset();
-        visual.line().setStartX(visual.source().position().x() + offset.x());
-        visual.line().setStartY(visual.source().position().y() + offset.y());
-        visual.line().setEndX(visual.textObject().position().x());
-        visual.line().setEndY(visual.textObject().position().y());
+        TextReferenceGeometry.update(visual.line(), visual.textBox(), new Point2D(
+                visual.source().position().x() + offset.x(), visual.source().position().y() + offset.y()));
         if (visual.anchor() != null) {
-            visual.anchor().setCenterX(visual.line().getStartX());
-            visual.anchor().setCenterY(visual.line().getStartY());
+            visual.anchor().setCenterX(visual.line().getEndX());
+            visual.anchor().setCenterY(visual.line().getEndY());
         }
     }
 
@@ -9854,6 +9876,36 @@ public class PlaaniseppApp extends Application {
         refreshDetails();
         refreshObjectList();
         revealObjectInPowerSummary(selectedObject);
+        redrawMap();
+    }
+
+    private void selectAllDisplayedRows() {
+        if (selectedObject != null && !updatingDetailControls) commitPendingDetailFieldsBeforeSelectionChange();
+        Set<String> objects = new LinkedHashSet<>();
+        Set<String> cables = new LinkedHashSet<>();
+        if (layerOrderModeButton.isSelected()) {
+            for (PlanLayerEntry entry : List.copyOf(layerList.getItems())) {
+                if (entry.type() == PlanLayerEntry.Type.OBJECT) {
+                    plan.findObject(entry.id()).ifPresent(object -> objects.addAll(logicalObjectIds(object)));
+                } else {
+                    plan.findPowerConnection(entry.id()).ifPresent(connection -> cables.add(connection.id()));
+                }
+            }
+        } else {
+            for (ObjectListEntry entry : List.copyOf(objectList.getItems())) {
+                if (entry.isCable()) cables.add(entry.connectionId());
+                else if (!entry.isGroup()) objects.addAll(logicalObjectIds(entry.objectItem().object()));
+            }
+        }
+        selectedObjectIds.clear();
+        selectedObjectIds.addAll(objects);
+        selectedCableConnectionIds.clear();
+        selectedCableConnectionIds.addAll(cables);
+        selectedObject = firstSelectedObject().orElse(null);
+        selectedCableConnectionId = cables.stream().findFirst().orElse(null);
+        selectionRangeAnchorObjectId = selectedObject == null ? null : selectedObject.id();
+        refreshDetails();
+        refreshObjectList();
         redrawMap();
     }
 

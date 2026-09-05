@@ -30,7 +30,7 @@ Rakendus ei ole enam ainult pannkoogihommiku töövahend. Edasine arendus peab t
 19. **Jätkuv töö:** `PlaaniseppApp` refaktoreerimine väikeste funktsioonipõhiste sammudena; seda ei alustata enne, kui korraldajate põhivoos on päris kasutusest leitud probleemid fikseeritud.
 20. **Plaanitud:** Google Drive’i integratsioon ja telefonidele/tahvlitele mõeldud read-only veebivaade moodustavad ühe seotud töövoo. Desktop-rakendus jääb plaanide loomise ja muutmise kohaks, Drive lahendab ühise `.pplan`-failihalduse ning veebivaade annab ürituse ajal kiire ligipääsu viimati avaldatud plaanile. Esmalt võib veebiekspordi prototüüp valmida Drive’ist sõltumatult; hiljem ühendatakse need turvalise pilvesalvestuse, veebiekspordi ja PWA/offline-vahemäluga.
 21. **Tehtud (v0.8.0):** visuaalse teema järgmine UX-etapp täiendab tööruumi ja legendi: külgpaneeli minimeerimine, kontekstitundlikud valitud objekti toimingud tööriistaribal, selgemad objektitüübi ikoonid, dark mode, sisemise `plaanisepp_cables` grupi peitmine grupivalikust ning viimase salvestuse aja nähtav kuvamine.
-22. **Plaanitud pärast v0.8.0:** lisada kaablitele oma legendiikoon, muuta dark mode’is kaardi taga olev tühi ala tumedaks, viia tööriistariba lukustuse ja kuvamise toimingud ikoonidele, lisada `Ctrl + A` külgpaneeli valitavate elementide mitmikvalikuks ning parandada tekstobjekti viitejoone alguspunkti ja kihistust.
+22. **Tehtud, avaldamata v0.8.0 järelparandus:** kaabli legendiikoon, tume kaarditagune tööala, tööriistariba olekuikoonid, aktiivse külgloendi `Ctrl + A` ning tekstobjekti keskpunktist lähtuv ja tekstikasti sees klipitud viitejoon. Kontrollide ulatus on kirjeldatud allpool.
 
 ### Praegune põhifookus: korraldajate kasutuselevõtt
 
@@ -860,13 +860,17 @@ Kõik viis etappi on rakendatud v0.8.0 töövoos. Järelejäänud töö on piira
 - viimase eduka salvestuse aeg ja salvestamata muudatuste olek on üheselt nähtavad;
 - kõik uued tegevused töötavad hiire ja klaviatuuriga ning osalevad olemasolevas undo/redo ja valitud objekti loogikas.
 
-### Pärast v0.8.0 järelejäänud visuaalsed ja valikufunktsioonid
+### Pärast v0.8.0 tehtud visuaalsed ja valikufunktsioonid
 
-- kaablitele lisatakse legendis oma selgelt eristatav ikoon;
+- kaablitel on legendis ja loendites oma ühevärviline pistikutega kaabliikoon;
 - dark mode muudab tumedaks ka kaardi taga oleva tühja tööala, kuid ei muuda aluskaardi enda kujundust ega PDF-i;
 - tööriistariba lukustuse ja kuvamise toimingud kuvatakse ikoonidena, säilitades kohtspikri ja ligipääsetava nime;
 - `Ctrl + A` valib külgpaneeli aktiivses loendis kõik parajasti valitavad elemendid, arvestades aktiivseid filtreid ja nähtavat loendit;
 - tekstobjekti viitejoon algab objekti keskelt ning selle objekti alla jääv osa ei ole läbi elemendi nähtav.
+
+**Kontrollitud 6. septembril 2026:** iga suurema sammu järel Java 25-ga `./gradlew clean test --no-daemon` ja `git diff --check`. JavaFX-i testakendes vaadati üle korraldaja- ja tehnikavaade, külgpaneel, legend, olekuikoonid ja tume tööala. Ctrl+A kontroll hõlmas otsingufiltrit, tavaloendit, kihistusloendit, kaableid, tekstivälja fookust ja modaalset akent. Valik kasutab tegelikke loendiridu: kokku pakitud grupi alamridu ega päiseid ei lisata. Teemavahetuse järel olid kaardiekspordi pikslid identsed. Viitejoont kontrolliti automaatselt eri suuruste, nihete ja pöördenurkadega ning visuaalselt läbipaistva tekstikastiga 0°, 45° ja 90° juures kahel suumitasemel. Lõige uueneb ka tekstikasti teisendamisel. PDF-i eksportija, aluskaardi andmed ja `.pplan` vorming jäid muutmata.
+
+Need kontrollid ei asenda Windowsi/HiDPI ega suure pärisplaani täielikku käsitsi regressiooni; versiooninumbrit ja release'i pole selle järelparanduse käigus muudetud.
 
 ## 20. Arenduspõhimõtted
 

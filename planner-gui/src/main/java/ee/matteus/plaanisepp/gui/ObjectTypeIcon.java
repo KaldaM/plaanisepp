@@ -6,6 +6,7 @@ import javafx.scene.control.Tooltip;
 
 /** Shared monochrome strokes for the desktop and PDF legends, in a 16 × 16 box. */
 enum ObjectTypeIcon {
+    CABLE("Kaabel", new double[]{2,2,2,5,6,5,6,2}, new double[]{4,5,4,9,12,9,12,12}, new double[]{10,15,10,12,14,12,14,15}),
     FENCE("Aed / aiavõrk", new double[]{2,2,2,14}, new double[]{8,2,8,14}, new double[]{14,2,14,14}, new double[]{2,5,14,5}, new double[]{2,11,14,11}),
     LINE("Joon", new double[]{2,13,7,4,14,9}),
     AREA("Ala", new double[]{2,4,10,2,14,9,9,14,2,11,2,4}),
@@ -24,6 +25,7 @@ enum ObjectTypeIcon {
 
     static ObjectTypeIcon forType(String type) {
         return switch (type) {
+            case "Kaabel" -> CABLE;
             case "Aiarida", "Aiavõrk", "Aed", "Aed / aiavõrk" -> FENCE;
             case "Joon" -> LINE;
             case "Ala" -> AREA;

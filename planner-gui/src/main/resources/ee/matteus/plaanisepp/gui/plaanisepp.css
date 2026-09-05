@@ -49,6 +49,8 @@
 .ui-surface .check-box, .ui-surface .radio-button { -fx-text-fill: -ui-text; }
 .workspace-frame { -ui-border: #bdc7d2; -fx-background-color: transparent; -fx-padding: 0; }
 .workspace-frame > .split-pane-divider { -fx-background-color: -ui-border; -fx-background-insets: 0; }
+.map-workspace > .viewport { -fx-background-color: #eef1ec; }
+.map-workspace.dark-mode > .viewport { -fx-background-color: -ui-panel; }
 .ui-surface .combo-box .list-cell { -fx-background-color: transparent; }
 .ui-surface .titled-pane > .title > .arrow-button > .arrow { -fx-background-color: -ui-muted; }
 .ui-surface .scroll-bar { -fx-background-color: -ui-panel; }
