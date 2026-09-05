@@ -1,7 +1,7 @@
 # Rakenduse edasine arendusplaan
 
 - Viimati üle vaadatud: 5. september 2026
-- Funktsionaalse koodi seis: release-commit `09c261a` (`Prepare v0.7.2 release`), versioon `v0.7.2`; visuaalse teema esimene etapp on tööpuus
+- Funktsionaalse koodi seis: järgmine release on `v0.8.0`; see sisaldab põhiakna, dialoogide, menüüde, legendi, tööriistariba ja teema täielikku visuaalset uuendust
 
 ## Eesmärk
 
@@ -25,11 +25,12 @@ Rakendus ei ole enam ainult pannkoogihommiku töövahend. Edasine arendus peab t
 14. **Tehtud:** kogu kaardi geomeetriat kaitsev paigutuslukustus.
 15. **Tehtud:** kõrglahutusega ja georefereeritud aluskaartide hankimise töövoog, tavakaardi/ortofoto vahetamine, kaardiala hilisem muutmine ning Tartu püsivoolukilpide automaatne import.
 16. **Tehtud (esimene etapp):** tehnikakihita korraldajavaade käivitub esmakordsel kasutamisel vaikimisi ning jätab lokaalselt meelde viimati kasutatud korraldaja-/tehnikuvaate. PDF-eksport kasutab aktiivset kaardivaadet; korraldajavaates jäetakse välja voolu- ja kaabliinfo ning kilpidest loodud tekstobjektid. Valitav objektide legend sisaldab kõiki kaardil nähtavaid objekte samas grupijaotuses nagu külgpaneel, koos joondatud värvinäidise, tüübi, nime ja mõõdu-/koguseinfoga. Aiavõrgud kuvatakse raporti grupiloendis ühe tervikobjektina ning voolu kokkuvõttes on kilbi plokid ja koormustaseme värvilised ribad. Kuvaprofiilid ja kommentaarid on lisamata ning jäävad hilisemasse etappi.
-17. **Pooleli:** põhiakna ühine JavaFX CSS-teema on rakendatud; teine etapp laiendab seda dialoogidele, menüüdele ja kaardilülitile. Windowsi ja eri DPI-de kontroll ning päriskasutuse viimistlus jätkuvad.
+17. **Tehtud (v0.8.0):** ühine JavaFX CSS-teema katab põhiakna, dialoogid, menüüd, kaardilüliti, külgpaneeli, tööriistariba, vormid, loendid ja olekuriba. Teema toetab heledat ja tumedat režiimi ning visuaalne kontroll Windowsi ja eri DPI-dega jätkub tavapärase regressioonina.
 18. **Tehtud (põhifunktsioonid):** interaktiivne pööramine, mitmikvalik, valikukast ja põhilised ühistoimingud töötavad. Ühise grupi, nimesildi nähtavuse, värvi ja läbipaistvuse hulgi muutmine on teostatud; ainult elektrikappidest koosneva valiku suurust saab samuti korraga muuta. Kaablid osalevad kihistuses, kiirotsingus ja eraldi mitmikvalikus ning nende nähtavust, lukustust ja läbipaistvust saab hulgi muuta. Ühe elemendi põhised väljad on mitmikvaliku ajal lukus. Alles jääb tavapärane käsitsi regressioonikontroll eri objektitüüpide ja suure valiku korral.
 19. **Jätkuv töö:** `PlaaniseppApp` refaktoreerimine väikeste funktsioonipõhiste sammudena; seda ei alustata enne, kui korraldajate põhivoos on päris kasutusest leitud probleemid fikseeritud.
 20. **Plaanitud:** Google Drive’i integratsioon ja telefonidele/tahvlitele mõeldud read-only veebivaade moodustavad ühe seotud töövoo. Desktop-rakendus jääb plaanide loomise ja muutmise kohaks, Drive lahendab ühise `.pplan`-failihalduse ning veebivaade annab ürituse ajal kiire ligipääsu viimati avaldatud plaanile. Esmalt võib veebiekspordi prototüüp valmida Drive’ist sõltumatult; hiljem ühendatakse need turvalise pilvesalvestuse, veebiekspordi ja PWA/offline-vahemäluga.
-21. **Plaanitud:** visuaalse teema järgmine UX-etapp täiendab tööruumi ja legendi: külgpaneeli minimeerimine, kontekstitundlikud valitud objekti toimingud tööriistaribal, selgemad objektitüübi ikoonid, dark mode, sisemise `plaanisepp_cables` grupi peitmine grupivalikust ning viimase salvestuse aja nähtav kuvamine.
+21. **Tehtud (v0.8.0):** visuaalse teema järgmine UX-etapp täiendab tööruumi ja legendi: külgpaneeli minimeerimine, kontekstitundlikud valitud objekti toimingud tööriistaribal, selgemad objektitüübi ikoonid, dark mode, sisemise `plaanisepp_cables` grupi peitmine grupivalikust ning viimase salvestuse aja nähtav kuvamine.
+22. **Plaanitud pärast v0.8.0:** lisada kaablitele oma legendiikoon, muuta dark mode’is kaardi taga olev tühi ala tumedaks, viia tööriistariba lukustuse ja kuvamise toimingud ikoonidele, lisada `Ctrl + A` külgpaneeli valitavate elementide mitmikvalikuks ning parandada tekstobjekti viitejoone alguspunkti ja kihistust.
 
 ### Praegune põhifookus: korraldajate kasutuselevõtt
 
@@ -826,7 +827,7 @@ Rakendus peab kuvama selgelt, millal plaan viimati edukalt salvestati. Info või
 
 Salvestuse aeg uuendub ainult õnnestunud salvestamise järel. Ebaõnnestunud või pooleli olev salvestamine peab näitama vastavat olekut ega tohi jätta muljet, et plaan on turvaliselt salvestatud. Ajavorming peab olema kasutajale arusaadav ning pikema aja korral võib lisaks kuvada täpse kuupäeva ja kellaaja kohtspikris või olekuvaates.
 
-### Teostusetapid
+### Teostusetapid — teostatud versioonis v0.8.0
 
 **Rakenduse seis 5. septembri UX-täienduste järel:** allolevad viis sammu on koodis rakendatud. Täielik käsitsi vastuvõtt ei ole veel lõpetatud.
 
@@ -847,7 +848,7 @@ Käsitsi jäävad kontrollida Windows ja erinevad DPI-skaalad, pikad pärisplaan
 4. legendi ikoonisüsteem ja PDF-i/vaadete kooskõla;
 5. dark mode koos kontrasti, fookuse ja DPI kontrolliga.
 
-Järjekord võib muutuda kasutaja käsitsi regressioonikontrolli põhjal, kuid tööriistariba ja legendi muudatused tuleb teha enne dark mode’i lõplikku viimistlust, et uus teema kataks juba kinnitatud komponendid.
+Kõik viis etappi on rakendatud v0.8.0 töövoos. Järelejäänud töö on piiratud kasutaja tagasiside, platvormidevahelise regressiooni ja allolevate väikeste täiendustega.
 
 ### Täiendavad vastuvõtukriteeriumid
 
@@ -858,6 +859,14 @@ Järjekord võib muutuda kasutaja käsitsi regressioonikontrolli põhjal, kuid t
 - dark mode katab rakenduse enda pinnad, menüüd ja dialoogid, kuid ei muuda kaarti ega PDF-i;
 - viimase eduka salvestuse aeg ja salvestamata muudatuste olek on üheselt nähtavad;
 - kõik uued tegevused töötavad hiire ja klaviatuuriga ning osalevad olemasolevas undo/redo ja valitud objekti loogikas.
+
+### Pärast v0.8.0 järelejäänud visuaalsed ja valikufunktsioonid
+
+- kaablitele lisatakse legendis oma selgelt eristatav ikoon;
+- dark mode muudab tumedaks ka kaardi taga oleva tühja tööala, kuid ei muuda aluskaardi enda kujundust ega PDF-i;
+- tööriistariba lukustuse ja kuvamise toimingud kuvatakse ikoonidena, säilitades kohtspikri ja ligipääsetava nime;
+- `Ctrl + A` valib külgpaneeli aktiivses loendis kõik parajasti valitavad elemendid, arvestades aktiivseid filtreid ja nähtavat loendit;
+- tekstobjekti viitejoon algab objekti keskelt ning selle objekti alla jääv osa ei ole läbi elemendi nähtav.
 
 ## 20. Arenduspõhimõtted
 
