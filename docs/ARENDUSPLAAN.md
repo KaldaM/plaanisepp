@@ -3,6 +3,14 @@
 - Viimati üle vaadatud: 6. september 2026
 - Avaldatud release on `v0.8.1`; see sisaldab v0.8.0 järelparandusi kuni commit'ini `3cdeca1`
 
+## Veebivaate prototüüp — 6. september 2026
+
+Tööpuus on Drive'ist sõltumatu staatilise veebivaate esimene töötav lõik: **Fail → Ekspordi veebivaade…**, profiilipõhine core'i JSON (schemaVersion 1), ZIP ja iseseisev HTML, kaart, objektid, info, nimeotsing ning mobiilne pan/pinch. Lisatud on tüübikihid ja lihtne tehnikaprofiil. Korraldajaprofiilist jäetakse struktureeritud elektri-/kaabliinfo välja enne serialiseerimist. Kasutus, andmepiir ja prototüübi piirangud on failis [VEEBIVAADE.md](VEEBIVAADE.md).
+
+Kasutaja kontrolli järel parandati ekspordi lõppdialoogi teksti murdmine ja ZIP-i vaikenimi; lisati kaablite trajektoorid, täielikud tekstikastid, desktopi markerikujud ning suumist/mõõtkavast sõltuvad kilpide, märkide, tekstide ja joonte mõõdud. Aedade/joonte värvid on parandatud ning pikslikoordinaate/pöördenurki infopaneelis ei näidata. Lisatud on korratav brauseri regressioonitest.
+
+Järgmine kontroll on pärisplaani eksport desktopi menüüst ja avamine füüsilisel Androidi/iOS-i seadmel ning suurte kaartide jõudlus. Rakenduse versioon jääb 0.8.1; uut release'i ei tehta.
+
 ## Eesmärk
 
 Rakendus ei ole enam ainult pannkoogihommiku töövahend. Edasine arendus peab toetama eri organisatsioonide ja eri tüüpi ürituste alaplaanide koostamist, säilitades olemasolevate `.pplan` failide avatavuse ning elektri- ja kaabliplaneerimise tugevused.

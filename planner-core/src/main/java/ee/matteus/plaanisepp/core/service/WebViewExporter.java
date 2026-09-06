@@ -1,0 +1,44 @@
+package ee.matteus.plaanisepp.core.service;
+
+import ee.matteus.plaanisepp.core.model.EventPlan;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.Base64;
+import java.util.zip.*;
+
+/** A ZIP with a self-contained index.html, plus a separately usable public JSON and map. */
+public final class WebViewExporter {
+    public void exportZip(EventPlan plan, WebViewMapper.Profile profile, byte[] mapPng,
+                          int width, int height, Path target) throws IOException {
+        var mapper = new WebViewMapper();
+        String json = mapper.toJson(mapper.map(plan, profile, width, height, mapPng.length > 0));
+        String template;
+        try (InputStream in = WebViewExporter.class.getResourceAsStream("/web-view/index.html")) {
+            if (in == null) throw new IOException("Veebivaate mall puudub.");
+            template = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        // JSON in an HTML script element must not be able to terminate that element.
+        String client;
+        try (InputStream in = WebViewExporter.class.getResourceAsStream("/web-view/client.js")) {
+            if (in == null) throw new IOException("Veebivaate klient puudub.");
+            client = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String html = template.replace("__CLIENT_SCRIPT__", client)
+                .replace("__MAP_DATA__", mapPng.length == 0 ? "" : "data:image/png;base64," + Base64.getEncoder().encodeToString(mapPng))
+                .replace("__PLAN_DATA__", json.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"));
+        Path absolute = target.toAbsolutePath();
+        Path temp = Files.createTempFile(absolute.getParent(), ".web-export-", ".zip");
+        try {
+            try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temp))) {
+                entry(zip, "index.html", html.getBytes(StandardCharsets.UTF_8));
+                entry(zip, "plan.json", json.getBytes(StandardCharsets.UTF_8));
+                if (mapPng.length > 0) entry(zip, "map.png", mapPng);
+            }
+            Files.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temp); }
+    }
+    private static void entry(ZipOutputStream zip, String name, byte[] data) throws IOException {
+        zip.putNextEntry(new ZipEntry(name)); zip.write(data); zip.closeEntry();
+    }
+}

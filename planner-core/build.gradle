@@ -1,3 +1,17 @@
 plugins {
     id 'java-library'
 }
+
+dependencies {
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.18.3'
+}
+
+tasks.register('webViewBrowserFixture', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'ee.matteus.plaanisepp.core.service.WebViewBrowserFixture'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    args layout.buildDirectory.dir('web-view-fixture').get().asFile.absolutePath
+}

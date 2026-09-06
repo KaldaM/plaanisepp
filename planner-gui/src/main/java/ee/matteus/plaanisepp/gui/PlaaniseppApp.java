@@ -1080,6 +1080,8 @@ public class PlaaniseppApp extends Application {
         MenuItem exportPdfItem = new MenuItem("Plaan ja raport (PDF)…");
         exportPdfItem.setOnAction(event -> exportPdf());
         Menu exportMenu = new Menu("Ekspordi");
+        MenuItem exportWebItem = new MenuItem("Ekspordi veebivaade…");
+        exportWebItem.setOnAction(event -> exportWebView());
         exportMenu.getItems().addAll(exportTextItem, exportImageItem, exportPdfItem);
 
         MenuItem planSettingsItem = new MenuItem("Plaani andmed…");
@@ -1102,6 +1104,7 @@ public class PlaaniseppApp extends Application {
                 savePlanAsItem,
                 new SeparatorMenuItem(),
                 exportMenu,
+                exportWebItem,
                 new SeparatorMenuItem(),
                 importTartuCabinetsMenuItem,
                 planSettingsItem
@@ -14841,6 +14844,10 @@ public class PlaaniseppApp extends Application {
             showError("Salvestamine ebaõnnestus", exception.getMessage());
             return false;
         }
+    }
+
+    private void exportWebView() {
+        WebViewExportDialog.export(stage, plan, organizerView, loadImage(plan.mapImagePath()));
     }
 
     private void exportSummary() {

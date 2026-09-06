@@ -1,0 +1,71 @@
+// Run after :planner-core:webViewBrowserFixture. Requires Playwright and a Chromium browser.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixture');
+
+(async () => {
+    const browser = await chromium.launch({executablePath: process.env.BROWSER_EXECUTABLE || undefined, headless: true});
+    try {
+        const context = await browser.newContext({viewport: {width: 1200, height: 900}, hasTouch: true});
+        const page = await context.newPage(), errors = [];
+        page.on('pageerror', e => errors.push(e.message));
+        await page.goto(pathToFileURL(path.join(folder, 'technician/index.html')).href);
+        assert.equal(await page.locator('[data-id^="cable:"]').count(), 4);
+        assert.equal(await page.locator('[data-id="line"] > polyline').first().getAttribute('stroke'), '#16a34a');
+        assert.equal(await page.locator('[data-id="fence"] > polyline').first().getAttribute('stroke'), '#dc2626');
+        assert.equal(await page.locator('[data-id="fence"] > line').count(), 13);
+        assert.match(await page.locator('[data-id="text"]').textContent(), /Esimene rida/);
+        assert.match(await page.locator('[data-id="text"]').textContent(), /enne üritust/);
+        for (const id of ['WC', 'SECURITY', 'INFO', 'START_FINISH', 'SAUNA', 'MEMBER'])
+            assert.equal(await page.locator(`[data-id="${id}"] rect`).first().getAttribute('width'), '28');
+
+        // Exact screen dimensions verify the desktop density/zoom rules, not just a transform change.
+        for (const zoom of [.25, 1, 2]) {
+            await page.evaluate(z => {scale = z; tx = 0; ty = 0; update();}, zoom);
+            const sizes = await page.evaluate(() => {
+                const width = selector => document.querySelector(selector).getBoundingClientRect().width;
+                return {power: width('[data-id="power0"] > circle'), marker: width('[data-id="WC"] rect'),
+                    fence: Number(document.querySelector('[data-id="fence"] > polyline').getAttribute('stroke-width')) * scale};
+            });
+            const factor = Math.min(1.6, Math.max(1, zoom));
+            assert.ok(Math.abs(sizes.power - 48 * factor) < .01, `power size at zoom ${zoom}`);
+            assert.ok(Math.abs(sizes.marker - 28 * factor) < .01, `marker size at zoom ${zoom}`);
+            assert.ok(sizes.fence >= 3, `readable line at zoom ${zoom}`);
+        }
+        await page.locator('#fit').click();
+        await page.screenshot({path: path.join(folder, 'desktop.png')});
+        await page.setViewportSize({width: 390, height: 844});
+        await page.locator('#search').fill('Korraldajate'); await page.locator('#results button').click();
+        assert.match(await page.locator('#details').textContent(), /Tool × 4/);
+        assert.doesNotMatch(await page.locator('#details').textContent(), /Asukoht:|pööre:|\bpx\b/);
+        await page.locator('#close').click(); await page.locator('#search').fill(''); await page.locator('#fit').click();
+        const beforePan = await page.locator('#world').getAttribute('transform');
+        await page.mouse.move(180, 420); await page.mouse.down(); await page.mouse.move(215, 460); await page.mouse.up();
+        assert.notEqual(await page.locator('#world').getAttribute('transform'), beforePan);
+        const beforePinch = await page.locator('#world').getAttribute('transform');
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: 120, y: 400, id: 1}, {x: 240, y: 400, id: 2}]});
+        await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: 70, y: 400, id: 1}, {x: 290, y: 400, id: 2}]});
+        await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+        assert.notEqual(await page.locator('#world').getAttribute('transform'), beforePinch);
+        await page.locator('#search').fill('WC'); await page.locator('#results button').click();
+        await page.locator('#close').click(); await page.locator('#search').fill('');
+        await page.locator('[data-id="WC"] rect').first().tap();
+        assert.equal(await page.locator('#objectName').textContent(), 'WC');
+        await page.locator('#layers input[value="Kaablid"]').uncheck();
+        assert.equal(await page.locator('[data-id^="cable:"]').first().isVisible(), false);
+        await page.locator('#layers input[value="Kaablid"]').check();
+        assert.equal(await page.locator('[data-id^="cable:"]').first().isVisible(), true);
+        await page.locator('#search').fill('juhised'); await page.locator('#results button').click();
+        await page.locator('#close').click(); await page.locator('#search').fill('');
+        await page.screenshot({path: path.join(folder, 'mobile-text.png')});
+        await page.goto(pathToFileURL(path.join(folder, 'organizer/index.html')).href);
+        assert.equal(await page.locator('[data-id^="cable:"]').count(), 0);
+        assert.equal(await page.locator('[data-id^="power"]').count(), 0);
+        assert.doesNotMatch(await page.locator('#plan-data').textContent(), /Tehniline kaablimärkus/);
+        assert.deepEqual(errors, []);
+        console.log('PASS: cable geometry/layers/privacy, text bodies, six marker icons, line/fence colors, adaptive zoom sizes, mobile search/tap/pan/pinch');
+    } finally { await browser.close(); }
+})().catch(error => {console.error(error); process.exitCode = 1;});

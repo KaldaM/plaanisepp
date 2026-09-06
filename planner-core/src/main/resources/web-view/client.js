@@ -1,0 +1,306 @@
+'use strict';
+
+const plan = JSON.parse(document.getElementById('plan-data').textContent);
+const $ = id => document.getElementById(id);
+const world = $('world');
+const viewport = $('viewport');
+const nodes = new Map();
+const enabled = new Set(plan.objects.map(o => o.type));
+let scale = 1, tx = 0, ty = 0, selected = null;
+
+function svg(tag, attrs, parent = world) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    parent.append(node);
+    return node;
+}
+
+// Same density adjustment and 1–1.6 screen-size range as desktop adaptiveMapPixels.
+function adaptive(base) {
+    const zoom = Math.max(scale, .1);
+    const density = Math.max(1, plan.pixelsPerMeter / 6.45);
+    return Math.min(base * 1.6, Math.max(base, base * density * zoom)) / zoom;
+}
+
+function marker(parent, symbol, color) {
+    const background = svg('rect', {x: 0, y: 0, width: 28, height: 28, rx: 6, fill: color}, parent);
+    const icon = svg('g', {fill: 'white', 'pointer-events': 'none'}, parent);
+    switch (symbol) {
+        case 'WC':
+            svg('circle', {cx: 10, cy: 8, r: 3}, icon);
+            svg('circle', {cx: 18, cy: 8, r: 3}, icon);
+            svg('rect', {x: 7, y: 12, width: 6, height: 10}, icon);
+            svg('rect', {x: 15, y: 12, width: 6, height: 10}, icon);
+            break;
+        case 'SECURITY':
+            svg('polygon', {points: '14,5 22,8 20,17 14,23 8,17 6,8'}, icon);
+            break;
+        case 'INFO':
+            svg('circle', {cx: 14, cy: 14, r: 9}, icon);
+            svg('text', {x: 14, y: 20, fill: '#111827', 'text-anchor': 'middle', 'font-size': 18, 'font-weight': 'bold'}, icon).textContent = 'i';
+            break;
+        case 'START_FINISH':
+            svg('line', {x1: 9, y1: 6, x2: 9, y2: 23, stroke: 'white', 'stroke-width': 2}, icon);
+            svg('polygon', {points: '10,6 22,9 10,13'}, icon);
+            break;
+        case 'SAUNA':
+            for (const [x, y] of [[10, 5], [14, 4], [18, 5]])
+                svg('line', {x1: x, y1: y, x2: x, y2: y + 5, stroke: 'white', 'stroke-width': 1.5}, icon);
+            svg('polygon', {points: '6,14 14,7 22,14'}, icon);
+            svg('rect', {x: 8, y: 14, width: 12, height: 8}, icon);
+            break;
+        case 'MEMBER':
+            svg('circle', {cx: 14, cy: 8, r: 4}, icon);
+            svg('rect', {x: 9, y: 14, width: 10, height: 9, rx: 3}, icon);
+            break;
+    }
+    return background;
+}
+
+const measure = document.createElement('canvas').getContext('2d');
+function wrap(text, fontSize, bold) {
+    measure.font = `${bold ? 'bold ' : ''}${fontSize}px system-ui`;
+    const lines = [];
+    for (const paragraph of text.split('\n')) {
+        let line = '';
+        for (const word of paragraph.split(/\s+/)) {
+            const candidate = line ? line + ' ' + word : word;
+            if (measure.measureText(candidate).width <= 246) { line = candidate; continue; }
+            if (line) lines.push(line);
+            line = '';
+            // Also wrap a single long word; arbitrary plan text must stay inside its box.
+            for (const char of word) {
+                if (line && measure.measureText(line + char).width > 246) { lines.push(line); line = ''; }
+                line += char;
+            }
+        }
+        lines.push(line);
+    }
+    return lines;
+}
+
+function textBox(o, parent) {
+    const title = wrap(o.name, o.fontSize, true);
+    const body = o.notes ? wrap(o.notes, o.fontSize, false) : [];
+    let width = 1;
+    for (const [lines, bold] of [[title, true], [body, false]]) {
+        measure.font = `${bold ? 'bold ' : ''}${o.fontSize}px system-ui`;
+        for (const line of lines) width = Math.max(width, measure.measureText(line).width);
+    }
+    width = Math.min(260, width + 14);
+    const lineHeight = o.fontSize * 1.25;
+    const height = 9 + (title.length + body.length) * lineHeight + (body.length ? 3 : 0);
+    const box = svg('rect', {width, height, rx: 4, fill: 'white', 'fill-opacity': o.opacity,
+        stroke: o.color, 'stroke-opacity': o.opacity, 'stroke-width': 1}, parent);
+    let y = 4 + o.fontSize;
+    for (const [lines, bold] of [[title, true], [body, false]]) {
+        for (const line of lines) {
+            svg('text', {x: 7, y, fill: bold ? o.color : '#111827', 'font-size': o.fontSize,
+                'font-weight': bold ? 'bold' : 'normal', opacity: o.textOpacity, 'pointer-events': 'none'}, parent).textContent = line;
+            y += lineHeight;
+        }
+        if (bold && body.length) y += 3;
+    }
+    return {box, width, height};
+}
+
+function render(o) {
+    const g = svg('g', {'data-id': o.id, class: 'object', role: 'button', tabindex: 0, 'aria-label': o.name});
+    const state = {g, o, resize: () => {}};
+    const style = {fill: o.color, stroke: '#17263c', 'stroke-width': 1};
+    if (o.shape !== 'text') g.setAttribute('opacity', o.opacity * (o.type === 'Kaablid' ? .85 : ['Aiad', 'Jooned'].includes(o.type) ? .9 : 1));
+    let n;
+    if (o.shape === 'rect') {
+        const x = o.anchor === 'corner' ? o.x : o.x - o.width / 2;
+        const y = o.anchor === 'corner' ? o.y : o.y - o.height / 2;
+        const shape = svg('g', {transform: `rotate(${o.rotation} ${x + o.width / 2} ${y + o.height / 2})`}, g);
+        n = svg('rect', {x, y, width: o.width, height: o.height, ...style}, shape);
+        state.resize = () => n.setAttribute('stroke-width', adaptive(1));
+        if (o.preset === 'DJ_TRUCK') {
+            n.setAttribute('fill', '#1d4ed8'); n.setAttribute('stroke', '#dc2626');
+            svg('text', {x: x + o.width / 2, y: y + o.height / 2, 'dominant-baseline': 'middle',
+                'text-anchor': 'middle', fill: '#dc2626', 'font-weight': 'bold', 'font-size': o.height * .5}, shape).textContent = 'DJ';
+        }
+    } else if (o.shape === 'polygon' || o.shape === 'polyline') {
+        const points = o.points.map(p => p.join(',')).join(' ');
+        n = svg(o.shape, {points, fill: o.shape === 'polygon' ? o.color : 'none',
+            stroke: o.shape === 'polygon' ? '#111827' : o.color}, g);
+        const dividers = [];
+        if (o.type === 'Aiad' && o.segments > 0) {
+            for (let i = 0; i <= o.segments; i++) dividers.push(svg('line', {stroke: o.color, 'pointer-events': 'none'}, g));
+        }
+        state.resize = () => {
+            n.setAttribute('stroke-width', adaptive(o.strokeWidth || 1.5));
+            if (o.dashed) n.setAttribute('stroke-dasharray', `${adaptive(8)} ${adaptive(6)}`);
+            const angle = o.rotation * Math.PI / 180;
+            dividers.forEach((line, i) => {
+                const [a, b] = o.points;
+                const x = a[0] + (b[0] - a[0]) * i / o.segments;
+                const y = a[1] + (b[1] - a[1]) * i / o.segments;
+                const dx = -Math.sin(angle) * adaptive(6), dy = Math.cos(angle) * adaptive(6);
+                for (const [key, value] of Object.entries({x1: x - dx, y1: y - dy, x2: x + dx, y2: y + dy, 'stroke-width': adaptive(2)}))
+                    line.setAttribute(key, value);
+            });
+        };
+        if (o.shape === 'polyline') svg('polyline', {points, fill: 'none', stroke: 'transparent',
+            'stroke-width': 18, 'vector-effect': 'non-scaling-stroke'}, g);
+    } else if (o.shape === 'marker') {
+        const shape = svg('g', {}, g);
+        n = marker(shape, o.symbol, o.color);
+        // JavaFX scales the 28px marker about its original centre, not its top-left corner.
+        state.resize = () => shape.setAttribute('transform',
+            `translate(${o.x + 14} ${o.y + 14}) rotate(${o.rotation}) scale(${adaptive(32) / 32}) translate(-14 -14)`);
+    } else if (o.shape === 'text') {
+        const reference = o.reference ? svg('line', {stroke: o.color, 'stroke-opacity': .7,
+            'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none'}, g) : null;
+        const shape = svg('g', {}, g);
+        const box = textBox(o, shape); n = box.box;
+        state.resize = () => {
+            const k = adaptive(o.fontSize) / o.fontSize;
+            shape.setAttribute('transform', `translate(${o.x} ${o.y}) scale(${k}) rotate(${o.rotation} ${box.width / 2} ${box.height / 2})`);
+            if (reference) {
+                // Clip the leader at the rotated text box boundary.
+                const cx = o.x + box.width * k / 2, cy = o.y + box.height * k / 2;
+                const angle = o.rotation * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+                const dx = o.reference[0] - cx, dy = o.reference[1] - cy;
+                const lx = dx * cos + dy * sin, ly = -dx * sin + dy * cos;
+                const ratio = Math.min(1, 1 / Math.max(Math.abs(lx) / (box.width * k / 2), Math.abs(ly) / (box.height * k / 2)));
+                for (const [key, value] of Object.entries({x1: o.reference[0], y1: o.reference[1], x2: cx + dx * ratio, y2: cy + dy * ratio}))
+                    reference.setAttribute(key, value);
+            }
+        };
+    } else {
+        n = svg('circle', {cx: o.x, cy: o.y, r: o.width / 2, ...style}, g);
+        state.resize = () => {
+            n.setAttribute('r', o.adaptive ? adaptive(o.width) / 2 : o.width / 2);
+            n.setAttribute('stroke-width', adaptive(1));
+        };
+    }
+    svg('title', {}, g).textContent = o.name;
+    g.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(o); }
+    });
+    state.n = n;
+    nodes.set(o.id, state);
+    g.style.display = o.visible ? '' : 'none';
+    state.resize();
+}
+
+$('title').textContent = plan.name || 'Nimetu plaan';
+$('profile').textContent = (plan.profile === 'ORGANIZER' ? 'Korraldajavaade' : 'Tehnikavaade') + ' · ainult vaatamiseks';
+if (plan.map.src) svg('image', {href: $('map-data').textContent || plan.map.src, x: 0, y: 0, width: plan.map.width, height: plan.map.height});
+$('status').textContent = plan.map.src ? 'Lohista · suumi kahe sõrmega' : 'Aluskaart puudub';
+plan.objects.forEach(render);
+
+function update() {
+    for (const state of nodes.values()) state.resize();
+    world.setAttribute('transform', `translate(${tx} ${ty}) scale(${scale})`);
+}
+function fit() {
+    // Re-evaluate adaptive annotation bounds after changing the zoom.
+    for (let i = 0; i < 3; i++) {
+        update();
+        const b = world.getBBox(), left = Math.min(0, b.x), top = Math.min(0, b.y);
+        const w = Math.max(b.x + b.width, plan.map.width, 100) - left;
+        const h = Math.max(b.y + b.height, plan.map.height, 100) - top;
+        scale = Math.max(.001, Math.min((viewport.clientWidth - 36) / w, (viewport.clientHeight - 36) / h));
+        tx = (viewport.clientWidth - w * scale) / 2 - left * scale;
+        ty = (viewport.clientHeight - h * scale) / 2 - top * scale;
+    }
+    update();
+}
+function zoom(f, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
+    const next = Math.max(.001, Math.min(40, scale * f));
+    tx = x - (x - tx) * next / scale; ty = y - (y - ty) * next / scale;
+    scale = next; update();
+}
+function para(text) {
+    const p = document.createElement('p'); p.textContent = text; $('details').append(p);
+}
+function show(o) {
+    if (selected) nodes.get(selected)?.n.classList.remove('selected');
+    selected = o.id; nodes.get(o.id).n.classList.add('selected');
+    $('objectName').textContent = o.name; $('details').replaceChildren();
+    para(o.type + (o.group ? ' · ' + o.group : ''));
+    if (o.widthMeters) para(`Mõõdud: ${o.widthMeters} × ${o.heightMeters} m`);
+    if (o.lengthMeters) para(`Pikkus: ${Number(o.lengthMeters.toFixed(1))} m` + (o.segments ? ` · ${o.segments} aeda` : ''));
+    if (o.connector) para(o.connector);
+    if (o.lengths) para('Kaablitükid: ' + o.lengths);
+    if (o.notes) para(o.notes);
+    for (const i of o.inventory || []) para(`${i.name} × ${i.quantity}${i.notes ? ' · ' + i.notes : ''}`);
+    for (const e of o.equipment || []) para(e.name + ('requiredWatts' in e ? ` · ${e.requiredWatts} W` : ''));
+    if ('capacityWatts' in o) para(`Võimsus: ${o.capacityWatts} W`);
+    for (const c of o.connections || []) para(`Toide: ${c.source} · ${c.connector}\n${c.notes}\n${c.lengths}`);
+    $('info').hidden = false;
+}
+function go(o) {
+    enabled.add(o.type);
+    document.querySelectorAll('#layers input').forEach(c => c.checked = enabled.has(c.value));
+    nodes.get(o.id).g.style.display = '';
+    scale = Math.max(scale, 1); update();
+    const b = nodes.get(o.id).g.getBBox();
+    tx = viewport.clientWidth / 2 - (b.x + b.width / 2) * scale;
+    ty = viewport.clientHeight * .32 - (b.y + b.height / 2) * scale;
+    update(); show(o); $('results').replaceChildren();
+}
+$('search').addEventListener('input', () => {
+    const q = $('search').value.trim().toLocaleLowerCase('et'); $('results').replaceChildren();
+    if (!q) return;
+    const matches = plan.objects.filter(o => o.name.toLocaleLowerCase('et').includes(q));
+    for (const o of matches) {
+        const b = document.createElement('button'); b.textContent = o.name + ' · ' + o.type;
+        b.onclick = () => go(o); $('results').append(b);
+    }
+    if (!matches.length) $('results').textContent = 'Vasteid ei leitud';
+});
+for (const type of enabled) {
+    const label = document.createElement('label'), c = document.createElement('input');
+    c.type = 'checkbox'; c.checked = true; c.value = type;
+    c.onchange = () => {
+        c.checked ? enabled.add(type) : enabled.delete(type);
+        for (const o of plan.objects) nodes.get(o.id).g.style.display = enabled.has(o.type) && o.visible ? '' : 'none';
+    };
+    label.append(c, document.createTextNode(type)); $('layers').append(label);
+}
+
+const pointers = new Map();
+let start = null, moved = false;
+function local(e) {
+    const r = viewport.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top};
+}
+viewport.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    pointers.set(e.pointerId, local(e)); viewport.setPointerCapture(e.pointerId);
+    if (pointers.size === 1) { start = {...local(e), id: e.target.closest('[data-id]')?.dataset.id}; moved = false; }
+    else moved = true;
+});
+viewport.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    const old = [...pointers.values()]; pointers.set(e.pointerId, local(e)); const now = [...pointers.values()];
+    if (start && Math.hypot(local(e).x - start.x, local(e).y - start.y) > 5) moved = true;
+    if (now.length === 1) { tx += now[0].x - old[0].x; ty += now[0].y - old[0].y; update(); }
+    else if (now.length === 2) {
+        const mid = a => ({x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2});
+        const dist = a => Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+        const a = mid(old), b = mid(now);
+        if (dist(old) > 0) zoom(dist(now) / dist(old), a.x, a.y);
+        tx += b.x - a.x; ty += b.y - a.y; update();
+    }
+});
+function end(e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    if (!moved && start?.id) { const o = plan.objects.find(o => o.id === start.id); if (o) show(o); }
+    if (!pointers.size) start = null;
+}
+viewport.addEventListener('pointerup', end);
+viewport.addEventListener('pointercancel', e => { moved = true; end(e); });
+viewport.addEventListener('lostpointercapture', e => pointers.delete(e.pointerId));
+viewport.addEventListener('wheel', e => { e.preventDefault(); const p = local(e); zoom(Math.exp(-e.deltaY * .002), p.x, p.y); }, {passive: false});
+$('fit').onclick = fit; $('plus').onclick = () => zoom(1.4); $('minus').onclick = () => zoom(1 / 1.4);
+$('close').onclick = () => { $('info').hidden = true; };
+function layout() {
+    viewport.style.top = $('layers').getBoundingClientRect().bottom + 'px'; $('results').style.top = viewport.style.top;
+}
+window.addEventListener('resize', () => { layout(); fit(); });
+layout(); fit();

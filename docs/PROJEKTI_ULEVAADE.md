@@ -536,7 +536,7 @@ Pärast korraldajate põhivoo stabiliseerimist võib kaaluda järgmisi suuremaid
 - autentimine, organisatsioonid, festivalid, kaustad ja õigused;
 - XLR-kaablite ning keerukamate helisüsteemide modelleerimine.
 
-Veebivaade ja organisatsioonid tähendavad tõenäoliselt eraldi serverit, andmebaasi ja veebiklienti. Neid ei ole mõistlik praegusesse JavaFX-i klassi otse juurde kasvatada; bakalaureusetöö arhitektuur peaks käsitlema töölauarakendust ühe võimaliku kliendina.
+Staatiline veebivaade töötab serveri ja andmebaasita; ekspordimudel ning paketi loomine on `planner-core` teenustes `WebViewMapper` ja `WebViewExporter`, GUI-s on ainult `WebViewExportDialog` ja menüütegevus. Organisatsioonide, õiguste ja ühise andmehoidla lisamine oleks eraldi järgmine etapp.
 
 ## 10. Teadaolevad piirangud ja riskid
 
@@ -549,7 +549,7 @@ Veebivaade ja organisatsioonid tähendavad tõenäoliselt eraldi serverit, andme
 - Windowsi kohalik arenduspaigaldaja ei ole digitaalselt allkirjastatud ning võib seetõttu avalikul levitamisel kuvada SmartScreeni hoiatuse.
 - Kõiki platvormipõhiseid failidialooge ja eksportide äärejuhte ei ole Linuxis ega Windowsis veel süstemaatiliselt kontrollitud.
 - Tartu kaardiandmete import sõltub võrguühendusest ja GIS-teenuse kättesaadavusest; imporditud püsivoolukilbi lisafailid jäävad praegu välisteks linkideks.
-- Rakendusel ei ole veel veebivaadet, kasutajakontosid, õigusi ega keskset andmehoidlat.
+- Rakendusel on staatilise read-only veebivaate prototüüp (vt [VEEBIVAADE.md](VEEBIVAADE.md)): core'i profiilipõhine JSON, ZIP/HTML-eksport, kaardiobjektid, info, otsing, pan/pinch ja tüübikihid. Tehnikaprofiilis kuvatakse kaablite trajektoorid; tekstikastid sisaldavad märkmeid, markerid kasutavad desktopi vektorkujusid ja annotatsioonide mõõdud järgivad desktopi suumiarvutust. Kontod, õigused, Drive ja keskne andmehoidla puuduvad. Füüsiliste telefonide avamisvoog ning suurte plaanide jõudlus vajavad veel kontrolli.
 - Aiavahend toetab sirgeid jäiku ridu ja nende jagatud ühenduspunktidega võrke. Eraldi aiasegmentide identiteet ning automaatne vabakujulise kõvera aedadeks jaotamine ei ole praegu rakendatud ega ole põhivoo prioriteet.
 
 ## 11. Soovituslik tööjärjekord
