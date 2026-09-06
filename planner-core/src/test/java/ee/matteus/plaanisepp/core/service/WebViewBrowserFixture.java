@@ -26,6 +26,10 @@ public final class WebViewBrowserFixture {
         text.setSourceObjectId("tent"); text.setShowReferenceLine(true); plan.addObject(text);
         var fence = new FenceRow("fence", "Piirdeaed", new Position(200, 470));
         fence.setSegmentCount(12); fence.setColorHex("#dc2626"); plan.addObject(fence);
+        var continuation = new FenceRow("fence-continuation", "Piirdeaia jätk", fence.endPosition(plan.pixelsPerMeter()));
+        continuation.setSegmentCount(4); continuation.setRotationDegrees(90); continuation.setColorHex("#dc2626");
+        plan.addObject(continuation);
+        plan.setFenceRowJoints(continuation, fence.endJointId(), continuation.endJointId());
         var line = new LineObject("line", "Roheline joon", new Position(650, 470));
         line.setPoints(List.of(new Position(650, 470), new Position(780, 470), new Position(780, 620)));
         line.setColorHex("#16a34a"); plan.addObject(line);

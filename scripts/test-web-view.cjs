@@ -13,21 +13,65 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         page.on('pageerror', e => errors.push(e.message));
         await page.goto(pathToFileURL(path.join(folder, 'technician/index.html')).href);
         assert.equal(await page.locator('[data-id^="cable:"]').count(), 4);
-        assert.equal(await page.locator('[data-id="line"] > polyline').first().getAttribute('stroke'), '#16a34a');
-        assert.equal(await page.locator('[data-id="fence"] > polyline').first().getAttribute('stroke'), '#dc2626');
+        assert.equal(await page.locator('[data-id="line"] > polyline:not(.selection-halo)').first().getAttribute('stroke'), '#16a34a');
+        assert.equal(await page.locator('[data-id="fence"] > polyline:not(.selection-halo)').first().getAttribute('stroke'), '#dc2626');
         assert.equal(await page.locator('[data-id="fence"] > line').count(), 13);
         assert.match(await page.locator('[data-id="text"]').textContent(), /Esimene rida/);
         assert.match(await page.locator('[data-id="text"]').textContent(), /enne üritust/);
         for (const id of ['WC', 'SECURITY', 'INFO', 'START_FINISH', 'SAUNA', 'MEMBER'])
-            assert.equal(await page.locator(`[data-id="${id}"] rect`).first().getAttribute('width'), '28');
+            assert.equal(await page.locator(`[data-id="${id}"] rect:not(.selection-halo)`).first().getAttribute('width'), '28');
+
+        await page.locator('#objects-toggle').click();
+        const panel = await page.locator('#objects-panel').boundingBox();
+        assert.equal(panel.x, 0); assert.equal(panel.width, 360);
+        assert.equal((await page.locator('#viewport').boundingBox()).x, 360);
+        assert.equal(await page.locator('[data-entry-id="fence"]').count(), 1);
+        assert.equal(await page.locator('[data-entry-id="fence-continuation"]').count(), 0);
+        await page.locator('[data-entry-id="fence"]').click();
+        for (const id of ['fence', 'fence-continuation'])
+            assert.equal(await page.locator(`[data-id="${id}"]`).getAttribute('aria-pressed'), 'true');
+        assert.match(await page.locator('#details').textContent(), /16 aeda/);
+        assert.match(await page.locator('#details').textContent(), /2 osa/);
+        await page.locator('#close').click();
+        const fencePoint = await page.locator('[data-id="fence-continuation"] > polyline[stroke="transparent"]').evaluate(n => {
+            const b = n.getBBox(), p = new DOMPoint(b.x + b.width / 2, b.y + b.height / 2).matrixTransform(n.getScreenCTM());
+            return {x: p.x, y: p.y};
+        });
+        await page.touchscreen.tap(fencePoint.x, fencePoint.y);
+        assert.equal(await page.locator('#objectName').textContent(), 'Piirdeaed');
+        await page.locator('#close').click();
+        await page.locator('#search').fill('Piirdea');
+        assert.equal(await page.locator('#results button').count(), 1);
+        await page.locator('#search').fill('');
+        await page.locator('#objects-close').click();
+
+        // Every outline uses the shape's own geometry/transform, with a constant 3px outer margin.
+        for (const id of ['power0', 'WC', 'text']) {
+            for (const zoom of [.15, .25, 1, 2, 6]) {
+                const outline = await page.evaluate(({id, zoom}) => {
+                    show(plan.objects.find(o => o.id === id));
+                    scale = zoom; update();
+                    const {n, halo} = nodes.get(id), matrix = n.getScreenCTM();
+                    const shapeStroke = Number(n.getAttribute('stroke-width') || 0) * Math.hypot(matrix.a, matrix.b);
+                    return {margin: (Number(halo.getAttribute('stroke-width')) - shapeStroke) / 2,
+                        effect: halo.getAttribute('vector-effect'),
+                        shape: [n.getBoundingClientRect().x, n.getBoundingClientRect().y, n.getBoundingClientRect().width, n.getBoundingClientRect().height],
+                        outline: [halo.getBoundingClientRect().x, halo.getBoundingClientRect().y, halo.getBoundingClientRect().width, halo.getBoundingClientRect().height]};
+                }, {id, zoom});
+                assert.equal(outline.effect, 'non-scaling-stroke');
+                assert.ok(Math.abs(outline.margin - 3) < .001);
+                for (let i = 0; i < 4; i++) assert.ok(Math.abs(outline.shape[i] - outline.outline[i]) < .01);
+            }
+        }
+        await page.locator('#close').click();
 
         // Exact screen dimensions verify the desktop density/zoom rules, not just a transform change.
         for (const zoom of [.25, 1, 2]) {
             await page.evaluate(z => {scale = z; tx = 0; ty = 0; update();}, zoom);
             const sizes = await page.evaluate(() => {
                 const width = selector => document.querySelector(selector).getBoundingClientRect().width;
-                return {power: width('[data-id="power0"] > circle'), marker: width('[data-id="WC"] rect'),
-                    fence: Number(document.querySelector('[data-id="fence"] > polyline').getAttribute('stroke-width')) * scale};
+                return {power: width('[data-id="power0"] > circle:not(.selection-halo)'), marker: width('[data-id="WC"] rect:not(.selection-halo)'),
+                    fence: Number(document.querySelector('[data-id="fence"] > polyline:not(.selection-halo)').getAttribute('stroke-width')) * scale};
             });
             const factor = Math.min(1.6, Math.max(1, zoom));
             assert.ok(Math.abs(sizes.power - 48 * factor) < .01, `power size at zoom ${zoom}`);
@@ -37,6 +81,15 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         await page.locator('#fit').click();
         await page.screenshot({path: path.join(folder, 'desktop.png')});
         await page.setViewportSize({width: 390, height: 844});
+        await page.locator('#objects-toggle').click();
+        const mobilePanel = await page.locator('#objects-panel').boundingBox();
+        assert.deepEqual(mobilePanel, {x: 0, y: 0, width: 390, height: 844});
+        assert.equal(await page.locator('#objects-panel').getAttribute('aria-modal'), 'true');
+        await page.locator('#objects-search').fill('Korraldajate');
+        await page.locator('[data-entry-id="tent"]').click();
+        assert.equal(await page.locator('#objects-panel').isVisible(), false);
+        assert.equal(await page.locator('#objectName').textContent(), 'Korraldajate telk');
+        await page.locator('#close').click();
         await page.locator('#search').fill('Korraldajate'); await page.locator('#results button').click();
         assert.match(await page.locator('#details').textContent(), /Tool × 4/);
         assert.doesNotMatch(await page.locator('#details').textContent(), /Asukoht:|pööre:|\bpx\b/);
@@ -52,7 +105,7 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         assert.notEqual(await page.locator('#world').getAttribute('transform'), beforePinch);
         await page.locator('#search').fill('WC'); await page.locator('#results button').click();
         await page.locator('#close').click(); await page.locator('#search').fill('');
-        await page.locator('[data-id="WC"] rect').first().tap();
+        await page.locator('[data-id="WC"] rect:not(.selection-halo)').first().tap();
         assert.equal(await page.locator('#objectName').textContent(), 'WC');
         await page.locator('#layers input[value="Kaablid"]').uncheck();
         assert.equal(await page.locator('[data-id^="cable:"]').first().isVisible(), false);
@@ -66,6 +119,6 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         assert.equal(await page.locator('[data-id^="power"]').count(), 0);
         assert.doesNotMatch(await page.locator('#plan-data').textContent(), /Tehniline kaablimärkus/);
         assert.deepEqual(errors, []);
-        console.log('PASS: cable geometry/layers/privacy, text bodies, six marker icons, line/fence colors, adaptive zoom sizes, mobile search/tap/pan/pinch');
+        console.log('PASS: logical fence networks, desktop/mobile object panel, adaptive selection outlines, cable privacy, text/icons/colors, zoom, mobile search/tap/pan/pinch');
     } finally { await browser.close(); }
 })().catch(error => {console.error(error); process.exitCode = 1;});

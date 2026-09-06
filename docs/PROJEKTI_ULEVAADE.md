@@ -538,6 +538,8 @@ Pärast korraldajate põhivoo stabiliseerimist võib kaaluda järgmisi suuremaid
 
 Staatiline veebivaade töötab serveri ja andmebaasita; ekspordimudel ning paketi loomine on `planner-core` teenustes `WebViewMapper` ja `WebViewExporter`, GUI-s on ainult `WebViewExportDialog` ja menüütegevus. Organisatsioonide, õiguste ja ühise andmehoidla lisamine oleks eraldi järgmine etapp.
 
+Veebivaate „Objektid” paneel on arvutis vasakul ja telefonis täisekraanil. `WebViewLegendMapper` koondab ühendatud aiaosad üheks loogiliseks objektiks ning ekspordib legendi tüübiikoonid, värvid ja mõõdu-/koguseinfo. Otsing, legend ja kaardivalik kasutavad samu identiteete; osade geomeetria ja kihistus säilivad. Valiku esiletõst järgib objekti teisendusi ning säilitab suumist sõltumatu välisserva.
+
 ## 10. Teadaolevad piirangud ja riskid
 
 - Automaattestid katavad geomeetriat, seadmemudelit, salvestamise tagasiühilduvust, vooluarvutust, kaabli otspunkte ja tekstiaruannet, kuid kasutajaliidese sündmuste testikate on endiselt piiratud.

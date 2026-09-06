@@ -10,7 +10,8 @@ public final class WebViewMapper {
     public static final int SCHEMA_VERSION = 1;
     public enum Profile { ORGANIZER, TECHNICIAN }
     public record WebPlan(int schemaVersion, String name, String profile, double pixelsPerMeter,
-                          Map<String, Object> map, List<Map<String, Object>> objects) {}
+                          Map<String, Object> map, List<Map<String, Object>> objects,
+                          List<Map<String, Object>> entries) {}
 
     public WebPlan map(EventPlan plan, Profile profile, int width, int height, boolean hasMap) {
         Objects.requireNonNull(profile);
@@ -27,7 +28,8 @@ public final class WebViewMapper {
             objects.add(object(plan, o, profile));
         }
         return new WebPlan(SCHEMA_VERSION, plan.name(), profile.name(), plan.pixelsPerMeter(),
-                Map.of("src", hasMap ? "map.png" : "", "width", width, "height", height), List.copyOf(objects));
+                Map.of("src", hasMap ? "map.png" : "", "width", width, "height", height), List.copyOf(objects),
+                new WebViewLegendMapper().map(plan, objects));
     }
 
     private boolean technical(EventPlan plan, PlannerObject o, Set<String> visited) {

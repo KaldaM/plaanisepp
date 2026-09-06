@@ -9,7 +9,9 @@ Tööpuus on Drive'ist sõltumatu staatilise veebivaate esimene töötav lõik: 
 
 Kasutaja kontrolli järel parandati ekspordi lõppdialoogi teksti murdmine ja ZIP-i vaikenimi; lisati kaablite trajektoorid, täielikud tekstikastid, desktopi markerikujud ning suumist/mõõtkavast sõltuvad kilpide, märkide, tekstide ja joonte mõõdud. Aedade/joonte värvid on parandatud ning pikslikoordinaate/pöördenurki infopaneelis ei näidata. Lisatud on korratav brauseri regressioonitest.
 
-Järgmine kontroll on pärisplaani eksport desktopi menüüst ja avamine füüsilisel Androidi/iOS-i seadmel ning suurte kaartide jõudlus. Rakenduse versioon jääb 0.8.1; uut release'i ei tehta.
+Järgmise paranduse käigus lisati avatav „Objektid” paneel: arvutis vasakul, telefonis täisekraanil; loendis on desktopiga samad tüübiikoonid, värvid, grupid ja mõõdu-/koguseinfo ning objekti juurde liikumine. Ühendatud aiaosad moodustavad ühise valiku ja otsingutulemuse. Suumist sõltuvate objektide valikujoon säilitab ekraanil ühtlase välisserva. Kontrolliti ka kasutaja `kahekymneteine` ekspordi koopiat: Toiduala 5 osa ja aiaringi 16 osa on kumbki üks objekt.
+
+Järgmine kontroll on värske pärisplaani eksport desktopi menüüst ja avamine füüsilisel Androidi/iOS-i seadmel ning suurte kaartide jõudlus. Rakenduse versioon jääb 0.8.1; uut release'i ei tehta.
 
 ## Eesmärk
 

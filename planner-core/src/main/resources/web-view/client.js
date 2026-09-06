@@ -6,6 +6,12 @@ const world = $('world');
 const viewport = $('viewport');
 const nodes = new Map();
 const enabled = new Set(plan.objects.map(o => o.type));
+// Explicit model identities keep connected fences together without merging nearby unrelated rows.
+const entries = plan.entries || plan.objects.map(o => ({...o, memberIds: [o.id], colors: [o.color]}));
+const logicalByMember = new Map();
+for (const entry of entries) for (const id of entry.memberIds) logicalByMember.set(id, entry);
+const revealed = new Set();
+const rowNodes = new Map();
 let scale = 1, tx = 0, ty = 0, selected = null;
 
 function svg(tag, attrs, parent = world) {
@@ -105,7 +111,9 @@ function textBox(o, parent) {
 }
 
 function render(o) {
-    const g = svg('g', {'data-id': o.id, class: 'object', role: 'button', tabindex: 0, 'aria-label': o.name});
+    const logical = logicalByMember.get(o.id);
+    const g = svg('g', {'data-id': o.id, class: 'object', role: 'button',
+        tabindex: logical.id === o.id ? 0 : -1, 'aria-label': logical.name, 'aria-pressed': 'false'});
     const state = {g, o, resize: () => {}};
     const style = {fill: o.color, stroke: '#17263c', 'stroke-width': 1};
     if (o.shape !== 'text') g.setAttribute('opacity', o.opacity * (o.type === 'Kaablid' ? .85 : ['Aiad', 'Jooned'].includes(o.type) ? .9 : 1));
@@ -181,6 +189,20 @@ function render(o) {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(o); }
     });
     state.n = n;
+    // A separate outline preserves the object's color and follows its own local transforms.
+    const halo = n.cloneNode(false);
+    halo.setAttribute('class', 'selection-halo');
+    halo.setAttribute('fill', 'none');
+    halo.setAttribute('stroke', '#f59e0b');
+    halo.setAttribute('stroke-opacity', '1');
+    halo.setAttribute('stroke-linejoin', 'round');
+    halo.setAttribute('stroke-linecap', 'round');
+    halo.setAttribute('vector-effect', 'non-scaling-stroke');
+    halo.setAttribute('pointer-events', 'none');
+    halo.removeAttribute('stroke-dasharray');
+    halo.style.display = 'none';
+    n.before(halo);
+    state.halo = halo;
     nodes.set(o.id, state);
     g.style.display = o.visible ? '' : 'none';
     state.resize();
@@ -193,8 +215,18 @@ $('status').textContent = plan.map.src ? 'Lohista · suumi kahe sõrmega' : 'Alu
 plan.objects.forEach(render);
 
 function update() {
-    for (const state of nodes.values()) state.resize();
     world.setAttribute('transform', `translate(${tx} ${ty}) scale(${scale})`);
+    for (const state of nodes.values()) {
+        state.resize();
+        if (logicalByMember.get(state.o.id)?.id !== selected) continue;
+        for (const key of ['x', 'y', 'width', 'height', 'rx', 'ry', 'cx', 'cy', 'r', 'points', 'transform']) {
+            if (state.n.hasAttribute(key)) state.halo.setAttribute(key, state.n.getAttribute(key));
+        }
+        const matrix = state.n.getScreenCTM();
+        const stroke = Number(state.n.getAttribute('stroke-width') || 0) * (matrix ? Math.hypot(matrix.a, matrix.b) : scale);
+        // Three screen pixels outside the original stroke, even inside adaptive text/marker groups.
+        state.halo.setAttribute('stroke-width', stroke + 6);
+    }
 }
 function fit() {
     // Re-evaluate adaptive annotation bounds after changing the zoom.
@@ -218,12 +250,19 @@ function para(text) {
     const p = document.createElement('p'); p.textContent = text; $('details').append(p);
 }
 function show(o) {
-    if (selected) nodes.get(selected)?.n.classList.remove('selected');
-    selected = o.id; nodes.get(o.id).n.classList.add('selected');
+    o = logicalByMember.get(o.id) || o;
+    selected = o.id;
+    for (const [id, state] of nodes) {
+        const active = o.memberIds.includes(id);
+        state.halo.style.display = active ? '' : 'none';
+        state.g.setAttribute('aria-pressed', String(active));
+    }
+    syncRows(); update();
     $('objectName').textContent = o.name; $('details').replaceChildren();
     para(o.type + (o.group ? ' · ' + o.group : ''));
     if (o.widthMeters) para(`Mõõdud: ${o.widthMeters} × ${o.heightMeters} m`);
     if (o.lengthMeters) para(`Pikkus: ${Number(o.lengthMeters.toFixed(1))} m` + (o.segments ? ` · ${o.segments} aeda` : ''));
+    if (o.parts) para(`${o.parts} osa · ${o.stoneCount} aiakivi`);
     if (o.connector) para(o.connector);
     if (o.lengths) para('Kaablitükid: ' + o.lengths);
     if (o.notes) para(o.notes);
@@ -234,19 +273,30 @@ function show(o) {
     $('info').hidden = false;
 }
 function go(o) {
+    o = logicalByMember.get(o.id) || o;
+    if (mobile() && !$('objects-panel').hidden) setPanel(false, false);
     enabled.add(o.type);
     document.querySelectorAll('#layers input').forEach(c => c.checked = enabled.has(c.value));
-    nodes.get(o.id).g.style.display = '';
+    revealed.add(o.id); applyVisibility();
+    // Fit the entire logical object (including every fence row), not just the touched row.
     scale = Math.max(scale, 1); update();
-    const b = nodes.get(o.id).g.getBBox();
-    tx = viewport.clientWidth / 2 - (b.x + b.width / 2) * scale;
-    ty = viewport.clientHeight * .32 - (b.y + b.height / 2) * scale;
+    for (let i = 0; i < 3; i++) {
+        const boxes = o.memberIds.map(id => nodes.get(id).g.getBBox());
+        const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
+        const right = Math.max(...boxes.map(b => b.x + b.width)), bottom = Math.max(...boxes.map(b => b.y + b.height));
+        scale = Math.min(scale, (viewport.clientWidth - 48) / Math.max(right - left, 1), viewport.clientHeight * .48 / Math.max(bottom - top, 1));
+        scale = Math.max(.001, scale);
+        tx = viewport.clientWidth / 2 - (left + right) / 2 * scale;
+        ty = viewport.clientHeight * .30 - (top + bottom) / 2 * scale;
+        update();
+    }
     update(); show(o); $('results').replaceChildren();
+    if (mobile()) $('close').focus({preventScroll: true});
 }
 $('search').addEventListener('input', () => {
     const q = $('search').value.trim().toLocaleLowerCase('et'); $('results').replaceChildren();
     if (!q) return;
-    const matches = plan.objects.filter(o => o.name.toLocaleLowerCase('et').includes(q));
+    const matches = entries.filter(o => o.name.toLocaleLowerCase('et').includes(q));
     for (const o of matches) {
         const b = document.createElement('button'); b.textContent = o.name + ' · ' + o.type;
         b.onclick = () => go(o); $('results').append(b);
@@ -258,10 +308,92 @@ for (const type of enabled) {
     c.type = 'checkbox'; c.checked = true; c.value = type;
     c.onchange = () => {
         c.checked ? enabled.add(type) : enabled.delete(type);
-        for (const o of plan.objects) nodes.get(o.id).g.style.display = enabled.has(o.type) && o.visible ? '' : 'none';
+        applyVisibility();
     };
     label.append(c, document.createTextNode(type)); $('layers').append(label);
 }
+
+function applyVisibility() {
+    for (const o of plan.objects) {
+        const entry = logicalByMember.get(o.id);
+        nodes.get(o.id).g.style.display = enabled.has(o.type) && (o.visible || revealed.has(entry.id)) ? '' : 'none';
+    }
+    syncRows();
+}
+
+function syncRows() {
+    for (const entry of entries) {
+        const row = rowNodes.get(entry.id);
+        if (!row) continue;
+        const visible = entry.memberIds.some(id => nodes.get(id).g.style.display !== 'none');
+        row.classList.toggle('is-selected', selected === entry.id);
+        row.setAttribute('aria-pressed', String(selected === entry.id));
+        row.querySelector('.row-state').textContent = [!visible ? 'peidetud' : '', entry.locked ? 'lukus' : '', entry.groupLocked ? 'grupilukk' : ''].filter(Boolean).join(' · ');
+    }
+}
+
+function renderList() {
+    const query = $('objects-search').value.trim().toLocaleLowerCase('et');
+    const matches = entries.filter(o => [o.name, o.group, o.typeName, o.detail].join(' ').toLocaleLowerCase('et').includes(query));
+    $('objects-list').replaceChildren(); rowNodes.clear();
+    $('objects-count').textContent = `${matches.length} / ${entries.length}`;
+    const groups = new Map();
+    for (const entry of matches) {
+        const group = entry.group || 'Määramata';
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(entry);
+    }
+    for (const [name, members] of [...groups].sort(([a], [b]) => a.localeCompare(b, 'et'))) {
+        const section = document.createElement('section');
+        const title = document.createElement('h3'); title.textContent = `${name} (${members.length})`; section.append(title);
+        for (const entry of members) {
+            const row = document.createElement('button'); row.className = 'object-row'; row.dataset.entryId = entry.id;
+            const symbol = svg('svg', {viewBox: '0 0 16 16', class: 'legend-icon', 'aria-hidden': 'true'}, row);
+            for (const stroke of entry.icon || []) {
+                const points = [];
+                for (let i = 0; i < stroke.length; i += 2) points.push(`${stroke[i]},${stroke[i + 1]}`);
+                svg('polyline', {points: points.join(' '), fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5,
+                    'stroke-linecap': 'round', 'stroke-linejoin': 'round'}, symbol);
+            }
+            const colors = document.createElement('span'); colors.className = 'row-colors';
+            for (const color of entry.colors || []) {
+                const swatch = document.createElement('span'); swatch.className = 'row-color'; swatch.style.backgroundColor = color;
+                swatch.title = color; colors.append(swatch);
+            }
+            const text = document.createElement('span'); text.className = 'row-copy';
+            const name = document.createElement('span'); name.className = 'row-name'; name.textContent = entry.name;
+            const detail = document.createElement('span'); detail.className = 'row-detail';
+            detail.textContent = [entry.typeName || entry.type, entry.detail].filter(Boolean).join(' · ');
+            const state = document.createElement('span'); state.className = 'row-state';
+            text.append(name, detail, state); row.append(colors, text);
+            row.onclick = () => go(entry);
+            rowNodes.set(entry.id, row); section.append(row);
+        }
+        $('objects-list').append(section);
+    }
+    if (!matches.length) $('objects-list').textContent = query ? 'Vasteid ei leitud' : 'Plaanis pole objekte';
+    syncRows();
+}
+
+function mobile() { return window.matchMedia('(max-width: 699px)').matches; }
+function setPanel(open, focus = true) {
+    $('objects-panel').hidden = !open;
+    $('objects-toggle').setAttribute('aria-expanded', String(open));
+    layout();
+    if (focus) (open ? $('objects-search') : $('objects-toggle')).focus({preventScroll: true});
+}
+$('objects-toggle').onclick = () => setPanel($('objects-panel').hidden);
+$('objects-close').onclick = () => setPanel(false);
+$('objects-search').addEventListener('input', renderList);
+$('objects-panel').addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); setPanel(false); }
+    if (e.key === 'Tab' && mobile()) {
+        const controls = [...$('objects-panel').querySelectorAll('button, input')];
+        const first = controls[0], last = controls.at(-1);
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+});
 
 const pointers = new Map();
 let start = null, moved = false;
@@ -300,7 +432,21 @@ viewport.addEventListener('wheel', e => { e.preventDefault(); const p = local(e)
 $('fit').onclick = fit; $('plus').onclick = () => zoom(1.4); $('minus').onclick = () => zoom(1 / 1.4);
 $('close').onclick = () => { $('info').hidden = true; };
 function layout() {
-    viewport.style.top = $('layers').getBoundingClientRect().bottom + 'px'; $('results').style.top = viewport.style.top;
+    const top = $('layers').getBoundingClientRect().bottom;
+    const widthBefore = viewport.clientWidth;
+    const side = !mobile() && !$('objects-panel').hidden ? Math.min(360, window.innerWidth * .36) : 0;
+    viewport.style.top = top + 'px'; viewport.style.left = side + 'px';
+    $('results').style.top = top + 'px';
+    $('objects-panel').style.top = mobile() ? '0px' : top + 'px';
+    $('objects-panel').style.width = mobile() ? '100%' : side + 'px';
+    const modal = mobile() && !$('objects-panel').hidden;
+    $('objects-panel').setAttribute('role', modal ? 'dialog' : 'complementary');
+    if (modal) $('objects-panel').setAttribute('aria-modal', 'true'); else $('objects-panel').removeAttribute('aria-modal');
+    for (const id of ['toolbar', 'layers', 'viewport', 'info']) $(id).inert = modal;
+    $('info').style.left = side + 12 + 'px';
+    $('info').style.maxWidth = `calc(100vw - ${side + 24}px)`;
+    tx += (viewport.clientWidth - widthBefore) / 2;
+    update();
 }
 window.addEventListener('resize', () => { layout(); fit(); });
-layout(); fit();
+renderList(); layout(); fit();
