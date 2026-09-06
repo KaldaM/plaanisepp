@@ -227,7 +227,8 @@ $('title').textContent = plan.name || 'Nimetu plaan';
 $('profile').textContent = ({ORGANIZER: 'Korraldajavaade', TECHNICIAN: 'Tehnikavaade', PERMIT: 'Loataotluse vaade'}[plan.profile]) + ' · ainult vaatamiseks';
 $('exported').textContent = plan.exportedAt ? 'Eksporditud ' + new Intl.DateTimeFormat('et-EE', {dateStyle: 'medium', timeStyle: 'short'}).format(new Date(plan.exportedAt)) : '';
 if (plan.map.src) svg('image', {href: mapData || plan.map.src, x: 0, y: 0, width: plan.map.width, height: plan.map.height});
-$('status').textContent = plan.map.src ? 'Lohista · suumi kahe sõrmega' : 'Aluskaart puudub';
+$('status').textContent = plan.map.src ? '' : 'Aluskaart puudub';
+$('status').hidden = Boolean(plan.map.src);
 plan.objects.forEach(render);
 for (const entry of entries) {
     if (entry.type === 'Tekstid') continue;
@@ -323,14 +324,13 @@ function show(o) {
     if ('capacityWatts' in o) para(`Võimsus: ${o.capacityWatts} W`);
     for (const c of o.connections || []) para(`Toide: ${c.source} · ${c.connector}\n${c.notes}\n${c.lengths}`);
     $('info').hidden = false;
-    updateOverlayLayout();
 }
 function clearSelection() {
     selected = null; focusedLabel = null; $('info').hidden = true;
     for (const state of nodes.values()) {
         state.halo.style.display = 'none'; state.g.setAttribute('aria-pressed', 'false');
     }
-    syncRows(); updateOverlayLayout(); update();
+    syncRows(); update();
 }
 function go(o) {
     o = logicalByMember.get(o.id) || o;
@@ -567,9 +567,6 @@ $('reset').onclick = () => {
     $('objects-search').value = ''; renderList(); applyVisibility(); setPanel(!mobile(), false); fit();
 };
 $('close').onclick = clearSelection;
-function updateOverlayLayout() {
-    $('scale-bar').style.bottom = $('info').hidden ? '12px' : `${$('info').offsetHeight + 24}px`;
-}
 function layout() {
     const top = $('layers').getBoundingClientRect().bottom;
     const widthBefore = viewport.clientWidth;
@@ -584,7 +581,6 @@ function layout() {
     $('info').style.left = side + 12 + 'px';
     $('info').style.maxWidth = `calc(100vw - ${side + 24}px)`;
     tx += (viewport.clientWidth - widthBefore) / 2;
-    updateOverlayLayout();
     update();
 }
 window.addEventListener('resize', () => { layout(); fit(); });

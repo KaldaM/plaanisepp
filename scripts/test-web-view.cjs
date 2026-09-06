@@ -39,13 +39,14 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         assert.match(await page.locator('#details').textContent(), /16 aeda/);
         assert.match(await page.locator('#details').textContent(), /2 osa/);
         const overlayPositions = await page.evaluate(() => ({
-            scaleLeft: $('scale-bar').getBoundingClientRect().left,
-            viewportLeft: viewport.getBoundingClientRect().left,
-            scaleBottom: $('scale-bar').getBoundingClientRect().bottom,
-            infoTop: $('info').getBoundingClientRect().top
+            scaleRight: $('scale-bar').getBoundingClientRect().right,
+            scaleTop: $('scale-bar').getBoundingClientRect().top,
+            viewportRight: viewport.getBoundingClientRect().right,
+            viewportTop: viewport.getBoundingClientRect().top
         }));
-        assert.ok(overlayPositions.scaleLeft >= overlayPositions.viewportLeft + 12);
-        assert.ok(overlayPositions.scaleBottom < overlayPositions.infoTop);
+        assert.ok(overlayPositions.scaleRight <= overlayPositions.viewportRight - 12);
+        assert.ok(overlayPositions.scaleTop >= overlayPositions.viewportTop + 12);
+        assert.equal(await page.locator('#status').isVisible(), false);
         await page.locator('#close').click();
         await page.evaluate(() => show(nodes.get('tent').o));
         await page.locator('#viewport').click({position: {x: 40, y: 40}});
@@ -199,6 +200,18 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         await page.locator('#fit').click();
         await page.screenshot({path: path.join(folder, 'desktop.png')});
         await page.setViewportSize({width: 390, height: 844});
+        const mobileControls = await page.evaluate(() => ({
+            objects: $('objects-toggle').getBoundingClientRect(), names: $('names-toggle').getBoundingClientRect(),
+            print: $('print').getBoundingClientRect(), fit: $('fit').getBoundingClientRect(),
+            plus: $('plus').getBoundingClientRect(), minus: $('minus').getBoundingClientRect(),
+            userSelect: getComputedStyle(viewport).userSelect,
+            tapHighlight: getComputedStyle(document.querySelector('.object')).webkitTapHighlightColor
+        }));
+        assert.ok(Math.abs(mobileControls.objects.y - mobileControls.names.y) < 1);
+        assert.ok(Math.abs(mobileControls.fit.y - mobileControls.plus.y) < 1);
+        assert.ok(Math.abs(mobileControls.plus.y - mobileControls.minus.y) < 1);
+        assert.equal(mobileControls.userSelect, 'none');
+        assert.ok(['rgba(0, 0, 0, 0)', 'transparent'].includes(mobileControls.tapHighlight));
         await page.locator('#objects-toggle').click();
         const mobilePanel = await page.locator('#objects-panel').boundingBox();
         assert.deepEqual(mobilePanel, {x: 0, y: 0, width: 390, height: 844});
