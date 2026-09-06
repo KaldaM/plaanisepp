@@ -1,7 +1,7 @@
 # Rakenduse edasine arendusplaan
 
-- Viimati üle vaadatud: 5. september 2026
-- Funktsionaalse koodi seis: järgmine release on `v0.8.0`; see sisaldab põhiakna, dialoogide, menüüde, legendi, tööriistariba ja teema täielikku visuaalset uuendust
+- Viimati üle vaadatud: 6. september 2026
+- Avaldatud release on `v0.8.1`; see sisaldab v0.8.0 järelparandusi kuni commit'ini `3cdeca1`
 
 ## Eesmärk
 
@@ -30,7 +30,7 @@ Rakendus ei ole enam ainult pannkoogihommiku töövahend. Edasine arendus peab t
 19. **Jätkuv töö:** `PlaaniseppApp` refaktoreerimine väikeste funktsioonipõhiste sammudena; seda ei alustata enne, kui korraldajate põhivoos on päris kasutusest leitud probleemid fikseeritud.
 20. **Plaanitud:** Google Drive’i integratsioon ja telefonidele/tahvlitele mõeldud read-only veebivaade moodustavad ühe seotud töövoo. Desktop-rakendus jääb plaanide loomise ja muutmise kohaks, Drive lahendab ühise `.pplan`-failihalduse ning veebivaade annab ürituse ajal kiire ligipääsu viimati avaldatud plaanile. Esmalt võib veebiekspordi prototüüp valmida Drive’ist sõltumatult; hiljem ühendatakse need turvalise pilvesalvestuse, veebiekspordi ja PWA/offline-vahemäluga.
 21. **Tehtud (v0.8.0):** visuaalse teema järgmine UX-etapp täiendab tööruumi ja legendi: külgpaneeli minimeerimine, kontekstitundlikud valitud objekti toimingud tööriistaribal, selgemad objektitüübi ikoonid, dark mode, sisemise `plaanisepp_cables` grupi peitmine grupivalikust ning viimase salvestuse aja nähtav kuvamine.
-22. **Tehtud, avaldamata v0.8.0 järelparandus:** kaabli legendiikoon, tume kaarditagune tööala, tööriistariba olekuikoonid, aktiivse külgloendi `Ctrl + A` ning tekstobjekti keskpunktist lähtuv ja tekstikasti sees klipitud viitejoon. Kontrollide ulatus on kirjeldatud allpool.
+22. **Tehtud (v0.8.1):** kaabli legendiikoon, tume kaarditagune tööala, tööriistariba olekuikoonid, aktiivse külgloendi `Ctrl + A` ning tekstobjekti keskpunktist lähtuv ja tekstikasti sees klipitud viitejoon. Kaablite ja segavaliku ühised tööriistariba toimingud ning valiku lisatoimingute eraldaja on samuti teostatud.
 
 ### Praegune põhifookus: korraldajate kasutuselevõtt
 
@@ -834,7 +834,7 @@ Salvestuse aeg uuendub ainult õnnestunud salvestamise järel. Ebaõnnestunud v�
 - Külgpaneeli nupp ja `Vaade` menüü käsk koos `Ctrl+Shift+B` kiirklahviga säilitavad paneeli sisu, valiku ja kerimiskoha.
 - Olekuriba näitab salvestamata muudatusi ja viimast selles seansis õnnestunud kohalikku salvestust; kohtspikker lisab kuupäeva ning märgib pilvesünkroonimise praegu kasutamata funktsiooniks. Salvestamise ajal kuvatakse edenemisdialoog, vea korral säilib eelmise eduka salvestuse aeg. Eksport ei kirjuta salvestusolekut üle.
 - Grupivalik ei paku tehnilist kaabligrupi nime; kaabligrupi olekuandmed jäävad puutumata.
-- Tööriistaribal on objekti nimi, enda luku ja nähtavuse toimingud ning läbipaistvus. Mitmikvalik peidab nimevälja ja lubab ühised toimingud; erinev läbipaistvus on tähistatud tekstiga „Erinev”. Kaabli- ja segavaliku korral jäävad vastavad toimingud olemasolevasse külgpaneeli.
+- Tööriistaribal on objekti nimi, enda luku ja nähtavuse toimingud ning läbipaistvus. Mitmikvalik peidab nimevälja ja lubab ühised toimingud; erinev läbipaistvus on tähistatud tekstiga „Erinev”. v0.8.0 järelparandus laiendab ühised toimingud ka kaabli- ja segavalikule (vt allpool).
 - `Vaade → Objektitüüpide legend`, objektiread ja PDF-i legend kasutavad ühiseid ühevärvilisi tüübiikoone, mille kõrval säilib objekti värvinäidis. Kaardi objektide kujundust ei muudeta.
 - `Vaade → Tume teema` salvestub kasutajaeelistusena ning rakendub ka dialoogidele ja JavaFX-i hüpikmenüüdele. Kaardipaan jääb teemast välja.
 
@@ -867,8 +867,15 @@ Kõik viis etappi on rakendatud v0.8.0 töövoos. Järelejäänud töö on piira
 - tööriistariba lukustuse ja kuvamise toimingud kuvatakse ikoonidena, säilitades kohtspikri ja ligipääsetava nime;
 - `Ctrl + A` valib külgpaneeli aktiivses loendis kõik parajasti valitavad elemendid, arvestades aktiivseid filtreid ja nähtavat loendit;
 - tekstobjekti viitejoon algab objekti keskelt ning selle objekti alla jääv osa ei ole läbi elemendi nähtav.
+- kaablirea tüübiikoon ja värviruut on vertikaalselt keskel, nagu teistel objektiridadel;
+- kaabli üksik- ja mitmikvalik ning objektide/kaablite segavalik kuvavad tööriistaribal ühised lukustuse, nähtavuse ja läbipaistvuse toimingud, kasutades olemasolevat tegevus- ja undo/redo-loogikat;
+- valiku lisatoimingute ette ilmub pärast „Lisa” nuppu eraldaja; valiku puudumisel peidetakse see koos toimingutega.
 
 **Kontrollitud 6. septembril 2026:** iga suurema sammu järel Java 25-ga `./gradlew clean test --no-daemon` ja `git diff --check`. JavaFX-i testakendes vaadati üle korraldaja- ja tehnikavaade, külgpaneel, legend, olekuikoonid ja tume tööala. Ctrl+A kontroll hõlmas otsingufiltrit, tavaloendit, kihistusloendit, kaableid, tekstivälja fookust ja modaalset akent. Valik kasutab tegelikke loendiridu: kokku pakitud grupi alamridu ega päiseid ei lisata. Teemavahetuse järel olid kaardiekspordi pikslid identsed. Viitejoont kontrolliti automaatselt eri suuruste, nihete ja pöördenurkadega ning visuaalselt läbipaistva tekstikastiga 0°, 45° ja 90° juures kahel suumitasemel. Lõige uueneb ka tekstikasti teisendamisel. PDF-i eksportija, aluskaardi andmed ja `.pplan` vorming jäid muutmata.
+
+Viimase kaablite tööriistariba paranduse järel läbisid samuti Java 25-ga `./gradlew clean test --no-daemon` ja `git diff --check`. Tegelikus JavaFX-aknas kontrolliti kaablite mitmikvaliku tööriistariba ja ridade joondust, läbipaistvuse muutmist mõlemal kaablil, lukustamist, peitmist ning nähtavuse taastamist undo-ga.
+
+**Päeva lõpetamise seis, 6. september 2026:** järelparandused on commit'ides `9802247` ja `3cdeca1`; enne käesolevat dokumentatsiooniuuendust oli tööpuu puhas. Järgmisel korral alustada pärisplaani regressioonist ja kasutaja tagasisidest, mitte neid funktsioone uuesti ehitada.
 
 Need kontrollid ei asenda Windowsi/HiDPI ega suure pärisplaani täielikku käsitsi regressiooni; versiooninumbrit ja release'i pole selle järelparanduse käigus muudetud.
 

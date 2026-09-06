@@ -1,8 +1,9 @@
 # Plaanisepp: eesmärgid, areng ja hetkeseis
 
-- Dokumendi viimane sisuline uuendus: 5. september 2026
-- Koodi järgmine dokumenteeritud release on `v0.8.0`; see koondab visuaalse teema täieliku esimese terviku
-- Projekti versioon: `0.8.0`
+- Dokumendi viimane sisuline uuendus: 6. september 2026
+- Avaldatud release on `v0.8.1`; see sisaldab visuaalse teema järelparandusi
+- Viimane dokumenteeritud koodimuudatus: `3cdeca1`
+- Projekti versioon: `0.8.1`
 
 ## 1. Dokumendi eesmärk
 
@@ -491,6 +492,10 @@ Need tähelepanekud sobivad bakalaureusetöös kasutajakeskse iteratiivse arendu
 ## 9. Pooleliolev ja järgmised tööd
 
 ### 9.1 Vahetu jätkamiskoht
+
+**6. septembri 2026 päeva lõpetamise kokkuvõte:** v0.8.0 järel lisati kaabli ühevärviline legendiikoon, tumeda teema kaarditagune tööala, tööriistariba ligipääsetavad olekuikoonid ja aktiivse külgloendi `Ctrl+A`. Tekstobjekti viitejoone geomeetriline algus on keskpunktis ning tekstikasti sisse jääv osa on klipitud ka pööramisel ja suumimisel. Viimase parandusega joondati kaablirea ikoon ja värviruut keskele, laiendati tööriistariba lukustuse, nähtavuse ja läbipaistvuse toimingud kaablitele ja segavalikule ning lisati valikutoimingute ette eraldaja. Muudatused on commit'ides `9802247` ja `3cdeca1`; päeva lõpetamise dokumentatsiooni eel oli tööpuu puhas.
+
+Java 25-ga `./gradlew clean test --no-daemon` ja `git diff --check` läbisid. JavaFX-akendes kontrolliti vaateid, legendi, tumedat tööala, filtreeritud Ctrl+A valikut ja selle fookuse/modaalsuse piiranguid, pööratud tekstide viitejooni ning kaablite mitmikvaliku tööriistariba toiminguid koos nähtavuse undo-ga. Kaardiekspordi pikslid olid teemade vahel identsed. Kontrollide täpsem ulatus on arengukava v0.8.0 järelparanduste osas. Järgmiseks jääb suure pärisplaani korraldaja-/tehnikavoo, kõigi valiku- ja lohistamiskombinatsioonide ning Windowsi/HiDPI käsitsi regressioon. Uut release'i ega vormingumuudatust ei tehtud.
 
 `v0.8.0` seisus on kasutusel `.pplan` versioon 28; kõigi varasemate toetatud vormingute lugemine säilib. Lisaks Windowsi ja Fedora pakenditele, kaardipõhisele sündmuseplaneerimisele, elektri- ja kaablivõrgule, inventari kokkuvõttele ning korraldajavaatele on täiendatud aedade järjestikust loomist, objektide loendi kihistusrežiimi ja kaablite käsitlemist iseseisvalt valitavate kihtidena. Kaableid saab otsida, kihistada, peita, lukustada ja mitmikvalikuna muuta ilma ühendatud telki valimata. Rakenduse nimi on **Plaanisepp** ning ajaloolised ühilduvusidentifikaatorid säilivad. v0.8.0 lisab rakendusele ühtse visuaalse teema, tumeda režiimi, kompaktsema külgpaneeli, kontekstitundlikud tööriistariba toimingud, selgema legendi ja viimase salvestuse oleku. Täpsem tööjärjekord ja vastuvõtukriteeriumid on failis `docs/ARENDUSPLAAN.md`.
 
