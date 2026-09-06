@@ -12,6 +12,10 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         const page = await context.newPage(), errors = [];
         page.on('pageerror', e => errors.push(e.message));
         await page.goto(pathToFileURL(path.join(folder, 'technician/index.html')).href);
+        assert.match(await page.locator('#exported').textContent(), /^Eksporditud /);
+        assert.match(await page.locator('#scale-label').textContent(), / (m|km)$/);
+        const scaleWidth = await page.locator('#scale-line').evaluate(n => n.getBoundingClientRect().width);
+        assert.ok(scaleWidth >= 40 && scaleWidth <= 110);
         assert.equal(await page.locator('[data-id^="cable:"]').count(), 4);
         assert.equal(await page.locator('[data-id="line"] > polyline:not(.selection-halo)').first().getAttribute('stroke'), '#16a34a');
         assert.equal(await page.locator('[data-id="fence"] > polyline:not(.selection-halo)').first().getAttribute('stroke'), '#dc2626');
@@ -29,11 +33,24 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         assert.equal(await page.locator('[data-entry-id="fence"]').count(), 1);
         assert.equal(await page.locator('[data-entry-id="fence-continuation"]').count(), 0);
         await page.locator('[data-entry-id="fence"]').click();
+        assert.equal(await page.locator('[data-id="fence"]').evaluate(n => getComputedStyle(n).outlineStyle), 'none');
         for (const id of ['fence', 'fence-continuation'])
             assert.equal(await page.locator(`[data-id="${id}"]`).getAttribute('aria-pressed'), 'true');
         assert.match(await page.locator('#details').textContent(), /16 aeda/);
         assert.match(await page.locator('#details').textContent(), /2 osa/);
+        const overlayPositions = await page.evaluate(() => ({
+            scaleLeft: $('scale-bar').getBoundingClientRect().left,
+            viewportLeft: viewport.getBoundingClientRect().left,
+            scaleBottom: $('scale-bar').getBoundingClientRect().bottom,
+            infoTop: $('info').getBoundingClientRect().top
+        }));
+        assert.ok(overlayPositions.scaleLeft >= overlayPositions.viewportLeft + 12);
+        assert.ok(overlayPositions.scaleBottom < overlayPositions.infoTop);
         await page.locator('#close').click();
+        await page.evaluate(() => show(nodes.get('tent').o));
+        await page.locator('#viewport').click({position: {x: 40, y: 40}});
+        assert.equal(await page.locator('.selection-halo:visible').count(), 0);
+        assert.equal(await page.locator('#info').isVisible(), false);
         const fencePoint = await page.locator('[data-id="fence-continuation"] > polyline[stroke="transparent"]').evaluate(n => {
             const b = n.getBBox(), p = new DOMPoint(b.x + b.width / 2, b.y + b.height / 2).matrixTransform(n.getScreenCTM());
             return {x: p.x, y: p.y};
@@ -71,6 +88,13 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         await group.locator('.group-header .visibility-toggle').click();
         assert.equal(await shown('tent'), true); assert.equal(await shown('WC'), false);
         await eye('WC').click();
+        await page.locator('#names-toggle').click();
+        await page.locator('#reset').click();
+        assert.equal(await shown('WC'), true);
+        assert.equal(await page.locator('#names-toggle').getAttribute('aria-pressed'), 'false');
+        assert.equal(await page.locator('#objects-search').inputValue(), '');
+        assert.equal(await page.locator('.selection-halo:visible').count(), 0);
+        assert.equal(await page.locator('#objects-panel').isVisible(), true);
         await page.locator('#layers input[value="Telgid"]').uncheck();
         assert.equal(await shown('text'), false); assert.equal(await shown(cableId), false);
         await page.locator('#layers input[value="Telgid"]').check();
@@ -131,6 +155,9 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         });
         assert.equal(printState.same, true); assert.equal(printState.selection, 0);
         assert.ok(printState.viewBox);
+        assert.match(await page.locator('#print-exported').textContent(), /^Eksporditud /);
+        assert.match(await page.locator('#print-map text').last().textContent(), / (m|km)$/);
+        assert.ok((await page.locator('#print-map image').getAttribute('href')).startsWith('data:image/png;base64,'));
         assert.ok(await page.locator('#print-legend .legend-icon').count() > 0);
         assert.ok(await page.locator('#print-legend .row-color').count() > 0);
         await page.evaluate(() => $('print-map').replaceChildren());

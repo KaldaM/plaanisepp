@@ -3,13 +3,14 @@ package ee.matteus.plaanisepp.core.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ee.matteus.plaanisepp.core.model.*;
+import java.time.Instant;
 import java.util.*;
 
 /** Explicit public projection; never serializes domain objects or the pplan format. */
 public final class WebViewMapper {
     public static final int SCHEMA_VERSION = 1;
     public enum Profile { ORGANIZER, TECHNICIAN, PERMIT }
-    public record WebPlan(int schemaVersion, String name, String profile, double pixelsPerMeter,
+    public record WebPlan(int schemaVersion, String name, String profile, String exportedAt, double pixelsPerMeter,
                           Map<String, Object> map, List<Map<String, Object>> objects,
                           List<Map<String, Object>> entries) {}
 
@@ -33,7 +34,7 @@ public final class WebViewMapper {
             objects = objects.stream().map(this::permitFields).toList();
             entries = entries.stream().map(this::permitFields).toList();
         }
-        return new WebPlan(SCHEMA_VERSION, plan.name(), profile.name(), plan.pixelsPerMeter(),
+        return new WebPlan(SCHEMA_VERSION, plan.name(), profile.name(), Instant.now().toString(), plan.pixelsPerMeter(),
                 Map.of("src", hasMap ? "map.png" : "", "width", width, "height", height), List.copyOf(objects),
                 entries);
     }

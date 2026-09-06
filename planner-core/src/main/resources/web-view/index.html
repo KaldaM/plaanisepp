@@ -22,8 +22,11 @@ svg { width: 100%; height: 100%; display: block; }
 #info p { white-space: pre-wrap; margin: 8px 0; }
 #close { float: right; }
 .object { cursor: pointer; }
+.object:focus { outline: none; }
 .selection-halo { pointer-events: none; }
 #status { position: absolute; right: 12px; bottom: 12px; background: #ffffffdd; padding: 6px; border-radius: 4px; pointer-events: none; }
+#scale-bar { position: absolute; left: 12px; bottom: 12px; z-index: 3; min-width: 60px; padding: 4px 6px; background: #ffffffdd; border-radius: 4px; text-align: center; font-size: 12px; pointer-events: none; }
+#scale-line { height: 7px; border: solid #17263c; border-width: 0 2px 2px; margin-bottom: 2px; }
 #objects-panel { position: fixed; left: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; background: white; border-right: 1px solid #cbd5e1; overflow: hidden; }
 .panel-heading { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid #e2e8f0; }
 .panel-heading h2 { margin: 0; font-size: 18px; flex: 1; }
@@ -49,28 +52,29 @@ svg { width: 100%; height: 100%; display: block; }
 @media (max-width: 699px) { #objects-panel { z-index: 10; border: 0; padding-top: env(safe-area-inset-top); } }
 .map-name { pointer-events: none; fill: black; stroke: white; paint-order: stroke; font-weight: 600; }
 #print-sheet { display: none; }
-@page { size: A4 landscape; margin: 10mm; }
+@page { size: A4 landscape; margin: 6mm; }
 @media print {
     body { background: white; }
     body > :not(#print-sheet) { display: none !important; }
     #print-sheet { display: block !important; color: #17263c; background: white; }
     #print-sheet h1 { font-size: 18pt; margin-bottom: 3mm; }
-    #print-map { width: 277mm; height: 165mm; }
+    #print-profile, #print-exported { display: inline; margin: 0 5mm 2mm 0; font-size: 10pt; }
+    #print-map { width: 285mm; height: 165mm; margin-top: 3mm; }
     #print-legend { break-before: page; columns: 2; font-size: 10pt; }
     #print-legend h2 { column-span: all; font-size: 14pt; margin-top: 0; }
     #print-legend p { display: flex; align-items: center; gap: 6px; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid; margin: 0 0 3mm; }
 }
 </style>
-<header id="toolbar"><div><h1 id="title"></h1><small id="profile"></small></div><button id="objects-toggle" aria-controls="objects-panel" aria-expanded="false">Objektid</button><button id="names-toggle" aria-pressed="false">Nimed kaardil</button><button id="print">Prindi / PDF</button><button id="fit">Kogu plaan</button><button id="plus" aria-label="Suurenda">+</button><button id="minus" aria-label="Vähenda">−</button></header>
+<header id="toolbar"><div><h1 id="title"></h1><small id="profile"></small><br><small id="exported"></small></div><button id="objects-toggle" aria-controls="objects-panel" aria-expanded="false">Objektid</button><button id="names-toggle" aria-pressed="false">Nimed kaardil</button><button id="print">Prindi / PDF</button><button id="reset">Taasta algvaade</button><button id="fit">Kogu plaan</button><button id="plus" aria-label="Suurenda">+</button><button id="minus" aria-label="Vähenda">−</button></header>
 <nav id="layers" aria-label="Kaardi kihid"></nav>
 <aside id="objects-panel" aria-labelledby="objects-title" hidden>
 <div class="panel-heading"><h2 id="objects-title">Objektid</h2><small id="objects-count" aria-live="polite"></small><button id="objects-close" aria-label="Minimeeri objektivaade">Sulge</button></div>
 <input id="objects-search" type="search" placeholder="Otsi nime, tüüpi või gruppi…" aria-label="Filtreeri objektide loendit">
 <div id="objects-list"></div>
 </aside>
-<main id="viewport" aria-label="Plaanikaart"><svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="world"></g></svg></main>
+<main id="viewport" aria-label="Plaanikaart"><svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="world"></g></svg><div id="scale-bar"><div id="scale-line"></div><span id="scale-label"></span></div></main>
 <aside id="info" hidden><button id="close" aria-label="Sulge objektiinfo">×</button><h2 id="objectName"></h2><div id="details"></div></aside><small id="status"></small>
-<section id="print-sheet"><h1 id="print-title"></h1><p id="print-profile"></p><div id="print-map"></div><div id="print-legend"></div></section>
+<section id="print-sheet"><h1 id="print-title"></h1><p id="print-profile"></p><p id="print-exported"></p><div id="print-map"></div><div id="print-legend"></div></section>
 <script id="plan-data" type="application/json">__PLAN_DATA__</script>
 <script id="map-data" type="text/plain">__MAP_DATA__</script>
 <script>

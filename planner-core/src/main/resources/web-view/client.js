@@ -13,6 +13,9 @@ for (const entry of entries) for (const id of entry.memberIds) logicalByMember.s
 const groupKey = o => o.type === 'Kaablid' ? 'plaanisepp_cables' : (o.group || 'Määramata');
 const hiddenObjects = new Set(plan.objects.filter(o => o.hidden ?? !o.visible).map(o => o.id));
 const hiddenGroups = new Set(plan.objects.filter(o => o.groupHidden).map(groupKey));
+const initialHiddenObjects = new Set(hiddenObjects);
+const initialHiddenGroups = new Set(hiddenGroups);
+const initialEnabled = new Set(enabled);
 const collapsedGroups = new Set();
 const groupNodes = new Map();
 const rowNodes = new Map();
@@ -20,6 +23,11 @@ let scale = 1, tx = 0, ty = 0, selected = null;
 let namesVisible = false;
 let focusedLabel = null;
 const labels = new Map();
+const mapData = $('map-data').textContent;
+const printMapReady = mapData ? new Promise(resolve => {
+    const image = new Image(); image.onload = image.onerror = resolve; image.src = mapData;
+    if (image.complete) resolve();
+}) : Promise.resolve();
 
 function svg(tag, attrs, parent = world) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -217,7 +225,8 @@ function render(o) {
 
 $('title').textContent = plan.name || 'Nimetu plaan';
 $('profile').textContent = ({ORGANIZER: 'Korraldajavaade', TECHNICIAN: 'Tehnikavaade', PERMIT: 'Loataotluse vaade'}[plan.profile]) + ' · ainult vaatamiseks';
-if (plan.map.src) svg('image', {href: $('map-data').textContent || plan.map.src, x: 0, y: 0, width: plan.map.width, height: plan.map.height});
+$('exported').textContent = plan.exportedAt ? 'Eksporditud ' + new Intl.DateTimeFormat('et-EE', {dateStyle: 'medium', timeStyle: 'short'}).format(new Date(plan.exportedAt)) : '';
+if (plan.map.src) svg('image', {href: mapData || plan.map.src, x: 0, y: 0, width: plan.map.width, height: plan.map.height});
 $('status').textContent = plan.map.src ? 'Lohista · suumi kahe sõrmega' : 'Aluskaart puudub';
 plan.objects.forEach(render);
 for (const entry of entries) {
@@ -259,6 +268,17 @@ function update() {
         state.halo.setAttribute('stroke-width', stroke + 6);
     }
     updateLabels();
+    updateScaleBar();
+}
+function niceDistance(value) {
+    const power = 10 ** Math.floor(Math.log10(Math.max(value, .000001)));
+    const normalized = value / power;
+    return (normalized >= 5 ? 5 : normalized >= 2 ? 2 : 1) * power;
+}
+function updateScaleBar() {
+    const meters = niceDistance(110 / Math.max(scale * plan.pixelsPerMeter, .000001));
+    $('scale-line').style.width = `${meters * plan.pixelsPerMeter * scale}px`;
+    $('scale-label').textContent = meters >= 1000 ? `${meters / 1000} km` : `${Number(meters.toFixed(2))} m`;
 }
 function fit() {
     // Re-evaluate adaptive annotation bounds after changing the zoom.
@@ -303,6 +323,14 @@ function show(o) {
     if ('capacityWatts' in o) para(`Võimsus: ${o.capacityWatts} W`);
     for (const c of o.connections || []) para(`Toide: ${c.source} · ${c.connector}\n${c.notes}\n${c.lengths}`);
     $('info').hidden = false;
+    updateOverlayLayout();
+}
+function clearSelection() {
+    selected = null; focusedLabel = null; $('info').hidden = true;
+    for (const state of nodes.values()) {
+        state.halo.style.display = 'none'; state.g.setAttribute('aria-pressed', 'false');
+    }
+    syncRows(); updateOverlayLayout(); update();
 }
 function go(o) {
     o = logicalByMember.get(o.id) || o;
@@ -516,7 +544,9 @@ viewport.addEventListener('pointermove', e => {
 function end(e) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
-    if (!moved && start?.id) { const o = plan.objects.find(o => o.id === start.id); if (o) show(o); }
+    if (!moved && start?.id) {
+        const o = plan.objects.find(o => o.id === start.id); if (o) show(o);
+    } else if (!moved && start && !start.id) clearSelection();
     if (!pointers.size) start = null;
 }
 viewport.addEventListener('pointerup', end);
@@ -524,7 +554,22 @@ viewport.addEventListener('pointercancel', e => { moved = true; end(e); });
 viewport.addEventListener('lostpointercapture', e => pointers.delete(e.pointerId));
 viewport.addEventListener('wheel', e => { e.preventDefault(); const p = local(e); zoom(Math.exp(-e.deltaY * .002), p.x, p.y); }, {passive: false});
 $('fit').onclick = fit; $('plus').onclick = () => zoom(1.4); $('minus').onclick = () => zoom(1 / 1.4);
-$('close').onclick = () => { $('info').hidden = true; focusedLabel = null; update(); };
+$('reset').onclick = () => {
+    hiddenObjects.clear(); initialHiddenObjects.forEach(id => hiddenObjects.add(id));
+    hiddenGroups.clear(); initialHiddenGroups.forEach(group => hiddenGroups.add(group));
+    enabled.clear(); initialEnabled.forEach(type => enabled.add(type));
+    collapsedGroups.clear(); selected = null; focusedLabel = null; namesVisible = false;
+    $('names-toggle').setAttribute('aria-pressed', 'false'); $('info').hidden = true;
+    for (const state of nodes.values()) {
+        state.halo.style.display = 'none'; state.g.setAttribute('aria-pressed', 'false');
+    }
+    document.querySelectorAll('#layers input').forEach(c => c.checked = enabled.has(c.value));
+    $('objects-search').value = ''; renderList(); applyVisibility(); setPanel(!mobile(), false); fit();
+};
+$('close').onclick = clearSelection;
+function updateOverlayLayout() {
+    $('scale-bar').style.bottom = $('info').hidden ? '12px' : `${$('info').offsetHeight + 24}px`;
+}
 function layout() {
     const top = $('layers').getBoundingClientRect().bottom;
     const widthBefore = viewport.clientWidth;
@@ -539,6 +584,7 @@ function layout() {
     $('info').style.left = side + 12 + 'px';
     $('info').style.maxWidth = `calc(100vw - ${side + 24}px)`;
     tx += (viewport.clientWidth - widthBefore) / 2;
+    updateOverlayLayout();
     update();
 }
 window.addEventListener('resize', () => { layout(); fit(); });
@@ -548,6 +594,7 @@ renderList(); applyVisibility(); setPanel(!mobile(), false); fit();
 function preparePrint() {
     $('print-title').textContent = plan.name || 'Nimetu plaan';
     $('print-profile').textContent = $('profile').textContent;
+    $('print-exported').textContent = $('exported').textContent;
     const savedScale = scale;
     // Use a stable print scale for adaptive symbols and labels regardless of the current zoom.
     scale = Math.min(1000 / Math.max(plan.map.width, 100), 600 / Math.max(plan.map.height, 100));
@@ -557,6 +604,11 @@ function preparePrint() {
     clone.querySelectorAll('.selection-halo').forEach(n => n.remove());
     clone.querySelectorAll('[tabindex]').forEach(n => n.removeAttribute('tabindex'));
     clone.querySelectorAll('[data-id]').forEach(n => n.removeAttribute('data-id'));
+    const clonedMap = clone.querySelector('image');
+    if (clonedMap && mapData) {
+        clonedMap.setAttribute('href', mapData);
+        clonedMap.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', mapData);
+    }
     $('print-map').replaceChildren(clone);
     const box = world.getBBox();
     const left = Math.min(0, box.x), top = Math.min(0, box.y);
@@ -564,6 +616,19 @@ function preparePrint() {
     const height = Math.max(plan.map.height, box.y + box.height, 100) - top;
     scale = savedScale; update();
     clone.setAttribute('viewBox', `${left - 12} ${top - 12} ${width + 24} ${height + 24}`);
+    const printMeters = niceDistance(width * .15 / plan.pixelsPerMeter);
+    const printWidth = printMeters * plan.pixelsPerMeter;
+    const scaleGroup = svg('g', {'aria-hidden': 'true'}, group);
+    const sx = left + width * .04, sy = top + height * .94;
+    svg('rect', {x: sx - width * .012, y: sy - height * .055,
+        width: printWidth + width * .024, height: height * .075, rx: width * .006,
+        fill: 'white', 'fill-opacity': .88}, scaleGroup);
+    svg('path', {d: `M${sx} ${sy - height * .012}V${sy}H${sx + printWidth}V${sy - height * .012}`,
+        fill: 'none', stroke: '#17263c', 'stroke-width': width * .002}, scaleGroup);
+    const scaleText = svg('text', {x: sx + printWidth / 2, y: sy - height * .018,
+        'text-anchor': 'middle', 'font-size': width * .014, fill: '#17263c', stroke: 'white',
+        'stroke-width': width * .004, 'paint-order': 'stroke'}, scaleGroup);
+    scaleText.textContent = printMeters >= 1000 ? `${printMeters / 1000} km` : `${Number(printMeters.toFixed(2))} m`;
     $('print-legend').replaceChildren();
     const heading = document.createElement('h2'); heading.textContent = 'Objektid'; $('print-legend').append(heading);
     for (const entry of entries) {
@@ -587,4 +652,8 @@ function preparePrint() {
     }
 }
 window.addEventListener('beforeprint', preparePrint);
-$('print').onclick = () => { preparePrint(); window.print(); };
+$('print').onclick = async () => {
+    await printMapReady; preparePrint();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.print();
+};

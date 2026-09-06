@@ -84,6 +84,7 @@ class WebViewExporterTest {
     @Test void exportsVersionAndValidJsonForEmptyAndMaplessPlans() throws Exception {
         var json = new ObjectMapper().readTree(mapper.toJson(mapper.map(plan, WebViewMapper.Profile.ORGANIZER, 0, 0, false)));
         assertEquals(1, json.get("schemaVersion").asInt());
+        assertDoesNotThrow(() -> java.time.Instant.parse(json.get("exportedAt").asText()));
         assertEquals("", json.get("map").get("src").asText());
         assertTrue(json.get("objects").isEmpty());
         assertEquals("Õhtune üritus", json.get("name").asText());

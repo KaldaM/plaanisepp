@@ -493,9 +493,9 @@ Need tähelepanekud sobivad bakalaureusetöös kasutajakeskse iteratiivse arendu
 
 ### 9.1 Vahetu jätkamiskoht
 
-**6. septembri 2026 päeva lõpetamise kokkuvõte:** v0.8.0 järel lisati kaabli ühevärviline legendiikoon, tumeda teema kaarditagune tööala, tööriistariba ligipääsetavad olekuikoonid ja aktiivse külgloendi `Ctrl+A`. Tekstobjekti viitejoone geomeetriline algus on keskpunktis ning tekstikasti sisse jääv osa on klipitud ka pööramisel ja suumimisel. Viimase parandusega joondati kaablirea ikoon ja värviruut keskele, laiendati tööriistariba lukustuse, nähtavuse ja läbipaistvuse toimingud kaablitele ja segavalikule ning lisati valikutoimingute ette eraldaja. Muudatused on commit'ides `9802247` ja `3cdeca1`; päeva lõpetamise dokumentatsiooni eel oli tööpuu puhas.
+**7. septembri 2026 jätkamiskoht:** staatilise veebivaate põhietapp on tööpuus valmis release'i-eelseks kontrolliks. Kolm ekspordiprofiili, self-contained HTML/ZIP, loogiliste objektide legend, otsing, nähtavus, mobiilne pan/pinch, nimesildid, mõõtkavariba, ekspordiaeg, eelvaade ning print/PDF on teostatud. Loataotluse profiil jätab peidetud ja sisemised andmed core'i teisenduses paketist välja. Täpne andmepiir ja kontrollimise juhis on failis `docs/VEEBIVAADE.md`.
 
-Java 25-ga `./gradlew clean test --no-daemon` ja `git diff --check` läbisid. JavaFX-akendes kontrolliti vaateid, legendi, tumedat tööala, filtreeritud Ctrl+A valikut ja selle fookuse/modaalsuse piiranguid, pööratud tekstide viitejooni ning kaablite mitmikvaliku tööriistariba toiminguid koos nähtavuse undo-ga. Kaardiekspordi pikslid olid teemade vahel identsed. Kontrollide täpsem ulatus on arengukava v0.8.0 järelparanduste osas. Järgmiseks jääb suure pärisplaani korraldaja-/tehnikavoo, kõigi valiku- ja lohistamiskombinatsioonide ning Windowsi/HiDPI käsitsi regressioon. Uut release'i ega vormingumuudatust ei tehtud.
+Järgmiseks tuleb käivitada Java 25-ga `./gradlew clean test --no-daemon` ja `git diff --check`, eksportida värske suur pärisplaan kõigis kolmes profiilis ning läbida eelvaade, ZIP-i salvestamine, telefoni avamine ja PDF. Lisaks jäävad tavapärased Windowsi/HiDPI ning desktopi korraldaja-/tehnikavoo regressioonid. `.pplan` vormingut ei muudetud ja rakenduse versioon on endiselt 0.8.1.
 
 `v0.8.0` seisus on kasutusel `.pplan` versioon 28; kõigi varasemate toetatud vormingute lugemine säilib. Lisaks Windowsi ja Fedora pakenditele, kaardipõhisele sündmuseplaneerimisele, elektri- ja kaablivõrgule, inventari kokkuvõttele ning korraldajavaatele on täiendatud aedade järjestikust loomist, objektide loendi kihistusrežiimi ja kaablite käsitlemist iseseisvalt valitavate kihtidena. Kaableid saab otsida, kihistada, peita, lukustada ja mitmikvalikuna muuta ilma ühendatud telki valimata. Rakenduse nimi on **Plaanisepp** ning ajaloolised ühilduvusidentifikaatorid säilivad. v0.8.0 lisab rakendusele ühtse visuaalse teema, tumeda režiimi, kompaktsema külgpaneeli, kontekstitundlikud tööriistariba toimingud, selgema legendi ja viimase salvestuse oleku. Täpsem tööjärjekord ja vastuvõtukriteeriumid on failis `docs/ARENDUSPLAAN.md`.
 
@@ -532,11 +532,11 @@ Pärast korraldajate põhivoo stabiliseerimist võib kaaluda järgmisi suuremaid
 - märkused ja kommentaarid, mis sobivad mitme korraldaja koostööks;
 - täiendavad helitehnika ja PA-seadmete eelseadistused;
 - pilves talletamine, jagamine ja ajakohaste plaanide import organisatsiooni sees;
-- veebis vaadatav avaldatud plaan;
+- staatilise veebivaate pilve avaldamine ja ajakohastamine;
 - autentimine, organisatsioonid, festivalid, kaustad ja õigused;
 - XLR-kaablite ning keerukamate helisüsteemide modelleerimine.
 
-Staatiline veebivaade töötab serveri ja andmebaasita; ekspordimudel ning paketi loomine on `planner-core` teenustes `WebViewMapper` ja `WebViewExporter`, GUI-s on ainult `WebViewExportDialog` ja menüütegevus. Organisatsioonide, õiguste ja ühise andmehoidla lisamine oleks eraldi järgmine etapp.
+Staatiline veebivaade töötab serveri ja andmebaasita; ekspordimudel ning paketi loomine on `planner-core` teenustes `WebViewMapper` ja `WebViewExporter`, GUI-s on ainult `WebViewExportDialog` ja menüütegevus. Paketis on ekspordiaeg ja mõõtkava, kuid automaatne avaldamine, organisatsioonid, õigused ja ühine andmehoidla on eraldi järgmine etapp.
 
 Veebivaate „Objektid” paneel on arvutis vasakul ja telefonis täisekraanil. `WebViewLegendMapper` koondab ühendatud aiaosad üheks loogiliseks objektiks ning ekspordib legendi tüübiikoonid, värvid ja mõõdu-/koguseinfo. Otsing, legend ja kaardivalik kasutavad samu identiteete; osade geomeetria ja kihistus säilivad. Valiku esiletõst järgib objekti teisendusi ning säilitab suumist sõltumatu välisserva.
 
@@ -551,7 +551,7 @@ Veebivaate „Objektid” paneel on arvutis vasakul ja telefonis täisekraanil. 
 - Windowsi kohalik arenduspaigaldaja ei ole digitaalselt allkirjastatud ning võib seetõttu avalikul levitamisel kuvada SmartScreeni hoiatuse.
 - Kõiki platvormipõhiseid failidialooge ja eksportide äärejuhte ei ole Linuxis ega Windowsis veel süstemaatiliselt kontrollitud.
 - Tartu kaardiandmete import sõltub võrguühendusest ja GIS-teenuse kättesaadavusest; imporditud püsivoolukilbi lisafailid jäävad praegu välisteks linkideks.
-- Rakendusel on staatilise read-only veebivaate prototüüp (vt [VEEBIVAADE.md](VEEBIVAADE.md)): core'i profiilipõhine JSON, ZIP/HTML-eksport, kaardiobjektid, info, otsing, pan/pinch ja tüübikihid. Tehnikaprofiilis kuvatakse kaablite trajektoorid; tekstikastid sisaldavad märkmeid, markerid kasutavad desktopi vektorkujusid ja annotatsioonide mõõdud järgivad desktopi suumiarvutust. Kontod, õigused, Drive ja keskne andmehoidla puuduvad. Füüsiliste telefonide avamisvoog ning suurte plaanide jõudlus vajavad veel kontrolli.
+- Rakendusel on release'i-eelses kontrollis staatiline read-only veebivaade (vt [VEEBIVAADE.md](VEEBIVAADE.md)): core'i kolme profiiliga JSON, ZIP/self-contained HTML, ekspordieelvaade, loogiliste objektide legend, otsing, individuaalne ja grupipõhine nähtavus, pan/pinch, kihid, desktopi nimesildiankrud, mõõtkavariba, ekspordiaeg, algvaate taastamine ning print/PDF. Tehnikaprofiil sisaldab kaableid; korraldaja- ja loataotluse profiilide tundlikud väljad eemaldatakse enne serialiseerimist. Kontod, õigused, Drive ja keskne andmehoidla puuduvad. Füüsiliste telefonide avamisvoog, suurte plaanide jõudlus ning Windowsi/HiDPI kontroll on veel vajalikud.
 - Aiavahend toetab sirgeid jäiku ridu ja nende jagatud ühenduspunktidega võrke. Eraldi aiasegmentide identiteet ning automaatne vabakujulise kõvera aedadeks jaotamine ei ole praegu rakendatud ega ole põhivoo prioriteet.
 
 ## 11. Soovituslik tööjärjekord

@@ -1,4 +1,4 @@
-# Staatiline veebivaade — esimene prototüüp
+# Staatiline veebivaade — release'i-eelne juhend
 
 Desktopis vali **Fail → Ekspordi veebivaade…**, vali korraldaja-, tehnika- või loataotluse profiil ja salvesta ZIP. Vaikenimi on `veebivaade-Plaani_nimi.zip`. Paki see lahti ning ava `index.html` brauseris. Sama HTML on jagatav ka üksinda: kaart, andmed, stiilid ja JavaScript on sellesse kaasatud. Internetti ega serverit ei kasutata.
 
@@ -7,7 +7,9 @@ Telefonis peab faili avama JavaScripti toetavas veebibrauseris. Telefoni failiha
 ## Kasutamine
 
 - Lohista kaarti ühe sõrme või hiirega, suumi kahe sõrmega, hiirerulliga või nuppudega `+ / −`.
+- Mõõtkavariba asub kaardiala vasakus alanurgas, arvestab desktopi legendi laiusega ning liigub avatud objektiinfo kohale. See uueneb suumimisel. Pealkirja all olev aeg näitab paketi loomise aega kasutaja kohalikus ajavööndis.
 - Puuduta objekti, et vaadata nime, tüüpi, mõõte, märkmeid ning inventari ja seadmeid. Kaabli valimine näitab tüüpi, pikkust ja kaablimärkusi. Pikslikoordinaate ega pöördenurki infopaneelis ei näidata.
+- Tühja kaardiala puudutamine eemaldab valiku, oranži kontuuri ja objektiinfo. Brauseri vaikimisi SVG-fookusraami ei kuvata; klaviatuuriga valimine kasutab sama oranži kontuuri.
 - Otsing asub ainult objektide legendis; tulemuse valimine viib objekti juurde. Ka peidetud objekt on otsitav ja tuuakse valimisel nähtavale.
 - Nupp **Objektid** avab grupeeritud objektide loendi: arvutis vasakpoolse paneelina ja telefonis täisekraanil. Ridadel on desktopiga samad tüübiikoonid, värvid ning mõõdu-/koguseinfo. Filtreerida saab nime, tüübi ja grupi järgi. Rea valimine viib kaardil kogu objekti juurde; telefonis loend sulgub. „Sulge” ja Escape minimeerivad loendi.
 - Rea ja grupi silmanupp peidab või näitab objekti/gruppi. Grupi peitmine säilitab üksikobjektide eraldi peitmise. Otsingust või legendist peidetud objektile liikumine taastab selle ning vajadusel tema lähteobjektide nähtavuse; silmanupuga saab selle uuesti peita.
@@ -15,13 +17,14 @@ Telefonis peab faili avama JavaScripti toetavas veebibrauseris. Telefoni failiha
 - Kaabel on nähtav ainult siis, kui nii lähtekilp kui tarbija on nähtavad. Seotud inventari-, väljundi- ja muud tekstikastid järgivad oma lähteobjekti nähtavust; nende enda peitmise valik säilib.
 - Aiavõrgu mistahes osa puudutamine valib terve võrgu. Otsingus ja objektivaates on võrk ühe reana, koos aedade arvu, kogupikkuse, aiakivide ja osade arvuga.
 - Tüübipõhised kihilülitid peidavad ja taastavad objekte; `Kogu plaan` mahutab kaardi ja nähtavad objektid ekraanile.
+- `Taasta algvaade` taastab ekspordi algsed objektide, gruppide ja kihtide nähtavused, avab kokkupakitud grupid, tühjendab legendiotsingu, sulgeb objektiinfo, peidab nimed ning mahutab plaani ekraanile.
 - Kõik toimingud muudavad ainult brauseri vaadet. Plaani muuta ega salvestada ei saa.
 
 ## Pakett ja andmepiir
 
 ZIP sisaldab `index.html`, `plan.json` ja kaardi olemasolul `map.png`. Kaart kodeeritakse PNG-ks ilma mõõtmeid muutmata. `plan.json` viitab kaardile suhtelise teega; HTML-is olev andmekoopia väldib kohaliku `file://` avamise `fetch`-piiranguid. Kaardi duplitseerimine suurendab paketti; see on prototüübis teadlik kompromiss üksikfaili jagatavuse kasuks.
 
-`WebViewMapper` teeb `planner-core` tasemel eraldi lubatud väljadega teisenduse. Juurmudeli `schemaVersion` on **1**; see on sõltumatu rakenduse versioonist ja `.pplan` vormingust 28. Domeeniobjekte otse JSON-iks ei serialiseerita. `WebViewExporter` vastutab HTML-i ja ZIP-i loomise eest. GUI dialoog valib profiili/faili ning annab aktiivse aluskaardi PNG-kujul core'i teenusele.
+`WebViewMapper` teeb `planner-core` tasemel eraldi lubatud väljadega teisenduse. Juurmudeli `schemaVersion` on **1** ning `exportedAt` on UTC ISO-8601 ajatempel; need on sõltumatud rakenduse versioonist ja `.pplan` vormingust 28. Domeeniobjekte otse JSON-iks ei serialiseerita. `WebViewExporter` vastutab HTML-i ja ZIP-i loomise eest. GUI dialoog valib profiili/faili ning annab aktiivse aluskaardi PNG-kujul core'i teenusele.
 
 `objects` säilitab joonistatavad osad nende kihistusjärjekorras. `entries` koondab `WebViewLegendMapper` abil loogilised objektid: `memberIds` seob kõik sama aiavõrgu osad. Seosed pärinevad `EventPlan.fenceNetworkRows` mudelist; lähestikku või kokkupuutuvaid sõltumatuid aedu ei liideta. Sama loogilist identiteeti kasutavad otsing, objektivaade, kaardivalik ja objekti juurde liikumine. Legendi tehnilised väljad pärinevad ainult juba filtreeritud profiiliandmetest.
 
@@ -71,10 +74,12 @@ Pealkiri asub tööriistariba vasakus servas ja „Objektid” selle kõrval. Ar
 
 Desktopi veebieksport avab pärast profiili valimist brauseris ajutise iseseisva HTML-eelvaate. See on sama HTML, mis sisaldub seejärel salvestatavas ZIP-is. Plaani sisu muutmiseks katkesta salvestamine ja muuda plaani või vali teine profiil; brauseri peitmisvalikud ei muuda ZIP-i. Eelvaate ajutised failid kustutatakse rakenduse tavapärasel sulgumisel.
 
-Veebivaate „Prindi / PDF” avab brauseri printimisdialoogi, kus saab valida PDF-iks salvestamise. A4 rõhtpaigutuses esimene leht sisaldab tervet nähtavat kaarti, järgmised objektide ikoone, värve, nimesid, tüüpe ja mõõte. Kaardil järgitakse aktiivseid kihte, peitmis- ja nimelülitit; infopaneeli ja valikukontuuri ei prindita. Printimise jaoks kasutatakse eraldi SVG-koopiat ja ühtset sümbolite mõõtkava, säilitades brauseri suumi ja kaardi asukoha. PDF kasutab ainult selle veebipaketi profiiliandmeid. Olemasolevat desktopi PDF-eksporti ei muudetud.
+Veebivaate „Prindi / PDF” avab brauseri printimisdialoogi, kus saab valida PDF-iks salvestamise. A4 rõhtpaigutuses esimene leht sisaldab tervet nähtavat kaarti, ekspordiaega ja mõõtkavariba; järgmised objektide ikoone, värve, nimesid, tüüpe ja mõõte. Kaardil järgitakse aktiivseid kihte, peitmis- ja nimelülitit; infopaneeli ja valikukontuuri ei prindita. Printimise jaoks kasutatakse eraldi SVG-koopiat ja ühtset sümbolite mõõtkava, säilitades brauseri suumi ja kaardi asukoha. PDF kasutab ainult selle veebipaketi profiiliandmeid. Olemasolevat desktopi PDF-eksporti ei muudetud.
 
 Selle etapi kontrollis läbisid Java 25-ga 201 testi ning `git diff --check`. Brauseritest kontrollib vasakpoolset nuppu, arvutis vaikimisi avatud legendi, loogilise objekti ühte kaardinime, nimede mittekattumist ja printimise järel suumi/valiku säilimist. Genereeritud kahe leheküljega A4 rõht-PDF renderdati Poppleriga ning mõlemad lehed vaadati visuaalselt üle. Brauseri PDF salvestamise võimalus sõltub kasutaja brauserist; süsteemset eelvaate avamise ja failivaliku töövoogu selles etapis käsitsi läbi ei klõpsitud.
 
 7. septembri parandused: ekspordiprofiili selgitus on püsivalt nähtav, ilma ingliskeelse detailide avamisnuputa. JavaFX-dialoog avati heledas ja tumedas teemas ning mõlemad kontrollpildid olid täielikult loetavad. Desktopi objektinimesildid kasutavad musta teksti valge välisäärisega; grupinime ja taustakasti ei kuvata. Veebimudeli `label` sisaldab kaardiankrut koos salvestatud nihkega, adaptiivset paigutusnihet, kirjasuurust ja nähtavust. PDF-i legendi värve ja ikoone kontrolliti renderdatud lehel. Java 25-ga läbisid 202 testi ning brauseri regressioonitest kontrollis ankruid suumidel 0,02 / 0,1 / 1 / 4. `git diff --check` läbis.
 
 Nimesiltide loetavuse täiendus: desktop kasutab veebi kirjakaaluga ühtlustatud poolpaksu süsteemikirja. Loataotluse „Nimed kaardil” näitab kõigi juba lubatud objektide nimesid, sõltumata desktopis salvestatud üksiku nimesildi nähtavusest; välja jäetud objekte see ei taasta. Objekti valimine näitab selle nime ajutiselt ka nimelüliti või üksiku sildi peidetud olekus. Objektiinfo sulgemine lõpetab ajutise kuvamise. Brauseritest kontrollib mõlema nähtavusreegli sisse- ja väljalülitamist. Java 25 testid ning `git diff --check` läbisid.
+
+Release'i-eelne täiendus lisab jooksva suumiga mõõtkavariba, ISO-8601 `exportedAt` andmevälja ja kasutaja ajavööndis ekspordiaja ning algvaate taastamise. PDF-i esimene leht kasutab vähendatud leheservi ja suuremat kaardiala ning sisaldab sama ekspordiaega ja valge poolläbipaistva taustaga kaardimõõtkava. Aluskaart eellaaditakse enne brauseri printimisdialoogi ning SVG-koopias määratakse sellele nii `href` kui tagasiühilduv `xlink:href`. Kontroll-PDF on kaks A4 rõhtlehte: kaart koos metaandmetega ning värvide ja ikoonidega objektide loend. `Taasta algvaade` eemaldab ka valikukontuuri ning taastab legendi arvutis avatuks ja telefonis suletuks.

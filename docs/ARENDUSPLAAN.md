@@ -1,17 +1,17 @@
 # Rakenduse edasine arendusplaan
 
-- Viimati üle vaadatud: 6. september 2026
+- Viimati üle vaadatud: 7. september 2026
 - Avaldatud release on `v0.8.1`; see sisaldab v0.8.0 järelparandusi kuni commit'ini `3cdeca1`
 
-## Veebivaate prototüüp — 6. september 2026
+## Staatiline veebivaade — release'i-eelne seis 7. september 2026
 
-Tööpuus on Drive'ist sõltumatu staatilise veebivaate esimene töötav lõik: **Fail → Ekspordi veebivaade…**, profiilipõhine core'i JSON (schemaVersion 1), ZIP ja iseseisev HTML, kaart, objektid, info, nimeotsing ning mobiilne pan/pinch. Lisatud on tüübikihid ja lihtne tehnikaprofiil. Korraldajaprofiilist jäetakse struktureeritud elektri-/kaabliinfo välja enne serialiseerimist. Kasutus, andmepiir ja prototüübi piirangud on failis [VEEBIVAADE.md](VEEBIVAADE.md).
+Tööpuus on Drive'ist sõltumatu staatiline veebivaade: **Fail → Ekspordi veebivaade…**, profiilipõhine core'i JSON (`schemaVersion` 1), ZIP ja iseseisev HTML. Veebis töötavad kaart, objektide info, legendiotsing, objektide/gruppide/kihtide nähtavus, mobiilne pan/pinch, desktopi nimesildiankrud, mõõtkavariba, algvaate taastamine ning printimine/PDF. Tehnika-, korraldaja- ja loataotluse profiilide andmepiir rakendatakse enne serialiseerimist. Kasutus, andmepiir ja kontrollid on failis [VEEBIVAADE.md](VEEBIVAADE.md).
 
 Kasutaja kontrolli järel parandati ekspordi lõppdialoogi teksti murdmine ja ZIP-i vaikenimi; lisati kaablite trajektoorid, täielikud tekstikastid, desktopi markerikujud ning suumist/mõõtkavast sõltuvad kilpide, märkide, tekstide ja joonte mõõdud. Aedade/joonte värvid on parandatud ning pikslikoordinaate/pöördenurki infopaneelis ei näidata. Lisatud on korratav brauseri regressioonitest.
 
 Järgmise paranduse käigus lisati avatav „Objektid” paneel: arvutis vasakul, telefonis täisekraanil; loendis on desktopiga samad tüübiikoonid, värvid, grupid ja mõõdu-/koguseinfo ning objekti juurde liikumine. Ühendatud aiaosad moodustavad ühise valiku ja otsingutulemuse. Suumist sõltuvate objektide valikujoon säilitab ekraanil ühtlase välisserva. Kontrolliti ka kasutaja `kahekymneteine` ekspordi koopiat: Toiduala 5 osa ja aiaringi 16 osa on kumbki üks objekt.
 
-Järgmine kontroll on värske pärisplaani eksport desktopi menüüst ja avamine füüsilisel Androidi/iOS-i seadmel ning suurte kaartide jõudlus. Rakenduse versioon jääb 0.8.1; uut release'i ei tehta.
+Release'i eel jäävad käsitsi kontrollida värske pärisplaani täielik eelvaate- ja salvestusvoog, avamine füüsilisel Androidi/iOS-i seadmel, suurte kaartide jõudlus ning Windowsi/HiDPI kuva. Avaldatud versioon on endiselt `v0.8.1`; järgmise release'i versioon valitakse alles pärast nende kontrollide läbimist.
 
 ## Eesmärk
 
@@ -38,7 +38,7 @@ Rakendus ei ole enam ainult pannkoogihommiku töövahend. Edasine arendus peab t
 17. **Tehtud (v0.8.0):** ühine JavaFX CSS-teema katab põhiakna, dialoogid, menüüd, kaardilüliti, külgpaneeli, tööriistariba, vormid, loendid ja olekuriba. Teema toetab heledat ja tumedat režiimi ning visuaalne kontroll Windowsi ja eri DPI-dega jätkub tavapärase regressioonina.
 18. **Tehtud (põhifunktsioonid):** interaktiivne pööramine, mitmikvalik, valikukast ja põhilised ühistoimingud töötavad. Ühise grupi, nimesildi nähtavuse, värvi ja läbipaistvuse hulgi muutmine on teostatud; ainult elektrikappidest koosneva valiku suurust saab samuti korraga muuta. Kaablid osalevad kihistuses, kiirotsingus ja eraldi mitmikvalikus ning nende nähtavust, lukustust ja läbipaistvust saab hulgi muuta. Ühe elemendi põhised väljad on mitmikvaliku ajal lukus. Alles jääb tavapärane käsitsi regressioonikontroll eri objektitüüpide ja suure valiku korral.
 19. **Jätkuv töö:** `PlaaniseppApp` refaktoreerimine väikeste funktsioonipõhiste sammudena; seda ei alustata enne, kui korraldajate põhivoos on päris kasutusest leitud probleemid fikseeritud.
-20. **Plaanitud:** Google Drive’i integratsioon ja telefonidele/tahvlitele mõeldud read-only veebivaade moodustavad ühe seotud töövoo. Desktop-rakendus jääb plaanide loomise ja muutmise kohaks, Drive lahendab ühise `.pplan`-failihalduse ning veebivaade annab ürituse ajal kiire ligipääsu viimati avaldatud plaanile. Esmalt võib veebiekspordi prototüüp valmida Drive’ist sõltumatult; hiljem ühendatakse need turvalise pilvesalvestuse, veebiekspordi ja PWA/offline-vahemäluga.
+20. **Tehtud (staatiline esimene etapp):** telefonidele/tahvlitele mõeldud read-only veebivaade töötab ZIP-i või iseseisva HTML-ina ilma Drive'i, OAuthi, backendi ja PWA-ta. Järgmine suurem etapp võib ühendada selle Google Drive'i turvalise avaldamisvooga; desktop jääb plaanide loomise ja muutmise kohaks.
 21. **Tehtud (v0.8.0):** visuaalse teema järgmine UX-etapp täiendab tööruumi ja legendi: külgpaneeli minimeerimine, kontekstitundlikud valitud objekti toimingud tööriistaribal, selgemad objektitüübi ikoonid, dark mode, sisemise `plaanisepp_cables` grupi peitmine grupivalikust ning viimase salvestuse aja nähtav kuvamine.
 22. **Tehtud (v0.8.1):** kaabli legendiikoon, tume kaarditagune tööala, tööriistariba olekuikoonid, aktiivse külgloendi `Ctrl + A` ning tekstobjekti keskpunktist lähtuv ja tekstikasti sees klipitud viitejoon. Kaablite ja segavaliku ühised tööriistariba toimingud ning valiku lisatoimingute eraldaja on samuti teostatud.
 
@@ -58,7 +58,7 @@ Külgpaneeli jaotise saab selle paremklõpsumenüüst peita ning menüüst „Va
 
 Mitmikvaliku korral rakenduvad „Valitud objekt” jaotise läbipaistvus ja värv kõigile valitud objektidele. Kui valitud on ainult elektrikilbid, saab ka nende suurust korraga muuta. Ainult ühele objektile rakenduvad väljad, näiteks nimi, märkmed, mõõdud, pööre, inventar ja vooluühenduse seaded, on mitmikvaliku ajal lukustatud; grupp, lukustus ja nimesildi nähtavus jäävad ühismuudatustena kasutatavaks.
 
-**Release:** korraldaja põhivoo, aedade loomise, objektide kihistuse ning kaablite valiku ja hulgitöötluse parandused moodustavad parandusversiooni `v0.7.2`.
+**Release:** avaldatud versioon on `v0.8.1`. Staatiline veebivaade ja selle desktopi ekspordivoog on järgmise release'i kandidaat pärast allpool kirjeldatud käsitsi regressioonikontrolle.
 
 Uue plaani ja „Plaani andmed” dialoogi põhivaates kuvatakse ainult plaani nimi, festival/sündmus ja kaardi valik. Mõõtkava ning objekti- ja kaablisiltide suurused asuvad vaikimisi suletud „Täpsemad seaded” jaotises, et korraldaja ei peaks plaani alustamisel tegema tarbetuid tehnilisi valikuid.
 
@@ -1169,18 +1169,16 @@ Hilisemas etapis võib veebivaade olla Progressive Web App (PWA), mis võimaldab
 
 ### Teostusetapid
 
-#### Etapp 1 — staatiline veebiekspordi prototüüp
+#### Etapp 1 — staatiline veebieksport (tehtud, release'i-eelses kontrollis)
 
-Plaanisepp saab tegevuse „Ekspordi veebivaade”, mis ekspordib ühe plaani. Veebis peavad töötama kaart, objektid, suum, lohistamine, objektile vajutamine, otsing ja põhikihid. See etapp peab töötama täielikult sõltumatult Google Drive’i integratsioonist.
+Plaanisepp sisaldab tegevust „Ekspordi veebivaade”, mis ekspordib ühe plaani self-contained HTML-i ja ZIP-ina. Kaart, objektid, suum, lohistamine, objektile vajutamine, legendiotsing, põhikihid, kolm andmeprofiili, eelvaade ning printimine töötavad Google Drive’ist sõltumatult.
 
-#### Etapp 2 — mobiili kasutuskogemus
+#### Etapp 2 — mobiili kasutuskogemus (põhiosa tehtud)
 
-- puutežestide parandamine;
-- telefoniekraanile sobiv külgpaneel või bottom sheet;
-- objektide otsing ja kihifiltrid;
-- korraldaja- ja tehnikavaade;
-- selge festivali ning plaani nime kuvamine;
-- kiire plaanide vahel vahetamine.
+- tehtud: pan, pinch-to-zoom, telefonis täisekraani legend, objektide otsing ja kihifiltrid;
+- tehtud: korraldaja-, tehnika- ja loataotluse profiil ning plaani nime ja ekspordiaja kuvamine;
+- kontrollida: füüsilised Androidi/iOS-i seadmed ja suurte kaartide jõudlus;
+- hilisem avaldamisetapp: kiire avaldatud plaanide vahel vahetamine.
 
 #### Etapp 3 — veebiversiooni avaldamine
 
