@@ -1670,25 +1670,21 @@ public class PlaaniseppApp extends Application {
         toolbarSelectionCount = new Label();
         toolbarLock = objectStateIconButton(LOCK_ICON, false, "Lukusta valitud objektid", () -> {});
         toolbarLock.setFocusTraversable(true);
-        toolbarLock.setOnAction(event -> {
-            lockedCheckBox.setSelected(!allSelectedObjectsLocked());
-            updateSelectedLock();
-            refreshDetails();
-        });
+        toolbarLock.setOnAction(event -> toggleSelectedItemsLocked());
         toolbarVisibility = objectStateIconButton(EYE_ICON, true, "Peida valitud objektid", () -> {});
         toolbarVisibility.setFocusTraversable(true);
-        toolbarVisibility.setOnAction(event -> toggleSelectedObjectsHidden());
+        toolbarVisibility.setOnAction(event -> toggleSelectedItemsHidden());
         toolbarOpacity = new Slider(0, 100, 100);
         toolbarOpacity.setPrefWidth(85);
         toolbarOpacity.setMinWidth(65);
-        toolbarOpacity.setAccessibleText("Valitud objektide läbipaistvus");
-        toolbarOpacity.setTooltip(new Tooltip("Valitud objektide läbipaistvus"));
+        toolbarOpacity.setAccessibleText("Valitud elementide läbipaistvus");
+        toolbarOpacity.setTooltip(new Tooltip("Valitud elementide läbipaistvus"));
         toolbarOpacityValue = new Label("100%");
         toolbarOpacityValue.setMinWidth(40);
         toolbarOpacity.valueProperty().addListener((observable, oldValue, newValue) ->
                 toolbarOpacityValue.setText(opacityPercentageText(newValue.doubleValue())));
         configureOpacityPreview(toolbarOpacity);
-        selectionToolbar = new HBox(6, toolbarSelectionCount, toolbarName, toolbarLock, toolbarVisibility,
+        selectionToolbar = new HBox(6, new Separator(javafx.geometry.Orientation.VERTICAL), toolbarSelectionCount, toolbarName, toolbarLock, toolbarVisibility,
                 new Label("Läbipaistvus"), toolbarOpacity, toolbarOpacityValue);
         selectionToolbar.setAlignment(Pos.CENTER_LEFT);
         setSectionVisible(selectionToolbar, false);
@@ -1697,24 +1693,36 @@ public class PlaaniseppApp extends Application {
 
     private void refreshSelectionToolbar() {
         if (selectionToolbar == null) return;
-        boolean visible = selectedObject != null && !selectedObjectIds.isEmpty() && selectedCableConnectionIds.isEmpty();
+        List<PlannerObject> objects = selectedObjects();
+        boolean visible = !objects.isEmpty() || !selectedCableConnectionIds.isEmpty();
         setSectionVisible(selectionToolbar, visible);
         if (!visible) return;
-        int count = selectedLogicalObjects().size();
-        setSectionVisible(toolbarName, count == 1);
-        setSectionVisible(toolbarSelectionCount, count > 1);
-        toolbarSelectionCount.setText(count + " objekti");
-        if (!toolbarName.isFocused() || !selectedObject.id().equals(toolbarObjectId)) toolbarName.setText(selectedObject.name());
-        toolbarObjectId = selectedObject.id();
-        UiTheme.state(toolbarLock, "state-active", allSelectedObjectsLocked());
-        toolbarLock.setAccessibleText(allSelectedObjectsLocked() ? "Ava valitud objektide lukud" : "Lukusta valitud objektid");
+        int objectCount = selectedLogicalObjects().size();
+        int cableCount = selectedCableConnectionIds.size();
+        boolean singleObject = objectCount == 1 && cableCount == 0;
+        setSectionVisible(toolbarName, singleObject);
+        setSectionVisible(toolbarSelectionCount, !singleObject);
+        toolbarSelectionCount.setText(objectCount == 0
+                ? cableCount == 1 ? "1 kaabel" : cableCount + " kaablit"
+                : cableCount == 0 ? objectCount + " objekti" : (objectCount + cableCount) + " elementi");
+        if (singleObject) {
+            if (!toolbarName.isFocused() || !selectedObject.id().equals(toolbarObjectId)) toolbarName.setText(selectedObject.name());
+            toolbarObjectId = selectedObject.id();
+        }
+        boolean allLocked = objects.stream().allMatch(PlannerObject::locked)
+                && selectedCableConnectionIds.stream().allMatch(plan::isCableLocked);
+        boolean allHidden = objects.stream().allMatch(PlannerObject::hidden)
+                && selectedCableConnectionIds.stream().allMatch(plan::isCableHidden);
+        UiTheme.state(toolbarLock, "state-active", allLocked);
+        toolbarLock.setAccessibleText(allLocked ? "Ava valitud elementide lukud" : "Lukusta valitud elemendid");
         toolbarLock.setTooltip(new Tooltip(toolbarLock.getAccessibleText() + " · grupilukk jääb kehtima · Ctrl+L"));
-        UiTheme.state(toolbarVisibility, "state-active", !allSelectedObjectsHidden());
-        toolbarVisibility.setAccessibleText(allSelectedObjectsHidden() ? "Näita valitud objekte" : "Peida valitud objektid");
+        UiTheme.state(toolbarVisibility, "state-active", !allHidden);
+        toolbarVisibility.setAccessibleText(allHidden ? "Näita valitud elemente" : "Peida valitud elemendid");
         toolbarVisibility.setTooltip(new Tooltip(toolbarVisibility.getAccessibleText() + " · Ctrl+H"));
-        if (!toolbarOpacity.isValueChanging()) setOpacitySliderValue(toolbarOpacity, selectedObject.opacity() * 100);
-        boolean mixedOpacity = selectedObjects().stream().mapToDouble(PlannerObject::opacity).distinct().count() > 1;
-        toolbarOpacityValue.setText(mixedOpacity ? "Erinev" : opacityPercentageText(toolbarOpacity.getValue()));
+        double[] opacities = java.util.stream.DoubleStream.concat(objects.stream().mapToDouble(PlannerObject::opacity),
+                selectedCableConnectionIds.stream().mapToDouble(plan::cableOpacity)).distinct().toArray();
+        if (!toolbarOpacity.isValueChanging()) setOpacitySliderValue(toolbarOpacity, opacities[0] * 100);
+        toolbarOpacityValue.setText(opacities.length > 1 ? "Erinev" : opacityPercentageText(toolbarOpacity.getValue()));
     }
 
     private void toggleSidebar() {
@@ -3213,9 +3221,10 @@ public class PlaaniseppApp extends Application {
                 locked ? "Eemalda kaabli lukustus" : "Lukusta kaabel",
                 () -> setCableLocked(connection.id(), !locked),
                 UiTheme.lockTone(locked, lockedByGroup));
-        return UiTheme.listRow(visibilityButton, lockButton,
-                new HBox(4, ObjectTypeIcon.CABLE.graphic(), objectListColorSwatch(layerEntryColorHex(entry), !isCableHidden(connection.id()))),
-                nameLabel, detailLabel);
+        HBox symbol = new HBox(4, ObjectTypeIcon.CABLE.graphic(),
+                objectListColorSwatch(layerEntryColorHex(entry), !isCableHidden(connection.id())));
+        symbol.setAlignment(Pos.CENTER_LEFT);
+        return UiTheme.listRow(visibilityButton, lockButton, symbol, nameLabel, detailLabel);
     }
 
     private void setCableHidden(String connectionId, boolean hidden) {
@@ -5056,6 +5065,13 @@ public class PlaaniseppApp extends Application {
 
     private boolean previewSelectedObjectOpacity(Slider slider, double percentage) {
         double opacity = percentage / 100.0;
+        if (slider == toolbarOpacity && (!selectedObjectIds.isEmpty() || !selectedCableConnectionIds.isEmpty())) {
+            selectedObjects().forEach(object -> object.setOpacity(opacity));
+            selectedCableConnectionIds.forEach(id -> plan.setCableOpacity(id, opacity));
+            if (selectedObject != null) setOpacitySliderValue(selectedObjectOpacitySlider, percentage);
+            if (!selectedCableConnectionIds.isEmpty()) setOpacitySliderValue(cableOpacitySlider, percentage);
+            return true;
+        }
         if ((slider == selectedObjectOpacitySlider || slider == toolbarOpacity) && selectedObject != null) {
             selectedObjects().forEach(object -> object.setOpacity(opacity));
             setOpacitySliderValue(slider == toolbarOpacity ? selectedObjectOpacitySlider : toolbarOpacity, percentage);
