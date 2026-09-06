@@ -8,7 +8,7 @@ import java.util.*;
 /** Explicit public projection; never serializes domain objects or the pplan format. */
 public final class WebViewMapper {
     public static final int SCHEMA_VERSION = 1;
-    public enum Profile { ORGANIZER, TECHNICIAN }
+    public enum Profile { ORGANIZER, TECHNICIAN, PERMIT }
     public record WebPlan(int schemaVersion, String name, String profile, double pixelsPerMeter,
                           Map<String, Object> map, List<Map<String, Object>> objects,
                           List<Map<String, Object>> entries) {}
@@ -24,12 +24,42 @@ public final class WebViewMapper {
                 continue;
             }
             PlannerObject o = plan.findObject(entry.id()).orElse(null);
-            if (o == null || (profile == Profile.ORGANIZER && technical(plan, o, new HashSet<>()))) continue;
+            if (o == null || (profile != Profile.TECHNICIAN && technical(plan, o, new HashSet<>()))) continue;
+            if (profile == Profile.PERMIT && !permitVisible(plan, o)) continue;
             objects.add(object(plan, o, profile));
+        }
+        var entries = new WebViewLegendMapper().map(plan, objects);
+        if (profile == Profile.PERMIT) {
+            objects = objects.stream().map(this::permitFields).toList();
+            entries = entries.stream().map(this::permitFields).toList();
         }
         return new WebPlan(SCHEMA_VERSION, plan.name(), profile.name(), plan.pixelsPerMeter(),
                 Map.of("src", hasMap ? "map.png" : "", "width", width, "height", height), List.copyOf(objects),
-                new WebViewLegendMapper().map(plan, objects));
+                entries);
+    }
+
+    // Public package is an allowlist: internal annotations and technical objects never leave core.
+    private boolean permitVisible(EventPlan plan, PlannerObject o) {
+        if (!visible(plan, o) || o instanceof TextObject || o instanceof PowerSource) return false;
+        return switch (o) {
+            case Tent ignored -> plan.showTents();
+            case CustomObject ignored -> plan.showCustomObjects();
+            case MarkerObject ignored -> plan.showMarkerObjects();
+            case AreaObject ignored -> plan.showAreaObjects();
+            case LineObject ignored -> plan.showLineObjects();
+            case FenceRow ignored -> plan.showLineObjects();
+            default -> true;
+        };
+    }
+
+    private Map<String, Object> permitFields(Map<String, Object> source) {
+        Set<String> allowed = Set.of("id", "name", "type", "x", "y", "rotation", "opacity", "visible",
+                "shape", "width", "height", "color", "anchor", "preset", "widthMeters", "heightMeters",
+                "points", "strokeWidth", "lengthMeters", "segments", "adaptive", "symbol",
+                "memberIds", "colors", "icon", "typeName", "parts");
+        Map<String, Object> result = new LinkedHashMap<>();
+        source.forEach((key, value) -> { if (allowed.contains(key)) result.put(key, value); });
+        return Collections.unmodifiableMap(result);
     }
 
     private boolean technical(EventPlan plan, PlannerObject o, Set<String> visited) {

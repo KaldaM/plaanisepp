@@ -36,6 +36,40 @@ class WebViewExporterTest {
         assertTrue(view().objects().stream().noneMatch(o -> o.get("type").equals("Kaablid")));
     }
 
+    @Test void permitPackageExcludesPrivateDataAndHiddenFenceMembers() throws Exception {
+        var tent = new Tent("public-tent", "Avalik telk", new Position(10, 20));
+        tent.setNotes("PRIVATE_NOTE"); tent.setGroupName("PRIVATE_GROUP");
+        tent.addInventoryItem(new InventoryItem("PRIVATE_INVENTORY", 8, "PRIVATE_ITEM_NOTE"));
+        tent.addEquipment(new Equipment("PRIVATE_EQUIPMENT", 999));
+        var hidden = new Tent("PRIVATE_HIDDEN_ID", "PRIVATE_HIDDEN_NAME", new Position(20, 30)); hidden.setHidden(true);
+        var text = new TextObject("PRIVATE_TEXT_ID", "PRIVATE_TEXT_TITLE", new Position(30, 40));
+        var fence = new FenceRow("PRIVATE_FENCE_ID", "PRIVATE_FENCE_NAME", new Position(0, 0)); fence.setHidden(true);
+        var continuation = new FenceRow("public-fence", "Avalik aed", fence.endPosition(plan.pixelsPerMeter()));
+        continuation.setNotes("PRIVATE_FENCE_NOTE");
+        plan.addObject(tent); plan.addObject(hidden); plan.addObject(text); plan.addObject(fence); plan.addObject(continuation);
+        plan.setFenceRowJoints(continuation, fence.endJointId(), continuation.endJointId());
+        var data = mapper.map(plan, WebViewMapper.Profile.PERMIT, 100, 100, false);
+        assertEquals(2, data.objects().size()); assertEquals(2, data.entries().size());
+        assertEquals(List.of("public-fence"), data.entries().get(1).get("memberIds"));
+        assertEquals(continuation.segmentCount(), data.entries().get(1).get("segments"));
+        Path target = temp.resolve("permit.zip");
+        new WebViewExporter().exportZip(plan, WebViewMapper.Profile.PERMIT, new byte[0], 0, 0, target);
+        try (var zip = new ZipFile(target.toFile())) {
+            for (var entry : Collections.list(zip.entries())) {
+                String content = new String(zip.getInputStream(entry).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                assertFalse(content.contains("PRIVATE_"));
+            }
+        }
+        plan.setGroupHidden("PRIVATE_GROUP", true);
+        assertEquals(1, mapper.map(plan, WebViewMapper.Profile.PERMIT, 0, 0, false).objects().size());
+        plan.setGroupHidden("PRIVATE_GROUP", false);
+        plan.setShowTents(false);
+        assertEquals(1, mapper.map(plan, WebViewMapper.Profile.PERMIT, 0, 0, false).objects().size());
+        plan.setShowLineObjects(false);
+        assertTrue(mapper.map(plan, WebViewMapper.Profile.PERMIT, 0, 0, false).objects().isEmpty());
+        assertEquals("PRIVATE_NOTE", tent.notes()); assertTrue(hidden.hidden());
+    }
+
     @Test void exportsVersionAndValidJsonForEmptyAndMaplessPlans() throws Exception {
         var json = new ObjectMapper().readTree(mapper.toJson(mapper.map(plan, WebViewMapper.Profile.ORGANIZER, 0, 0, false)));
         assertEquals(1, json.get("schemaVersion").asInt());

@@ -40,9 +40,9 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         await page.touchscreen.tap(fencePoint.x, fencePoint.y);
         assert.equal(await page.locator('#objectName').textContent(), 'Piirdeaed');
         await page.locator('#close').click();
-        await page.locator('#search').fill('Piirdea');
-        assert.equal(await page.locator('#results button').count(), 1);
-        await page.locator('#search').fill('');
+        await page.locator('#objects-search').fill('Piirdea');
+        assert.equal(await page.locator('.object-row').count(), 1);
+        await page.locator('#objects-search').fill('');
         await page.locator('#objects-close').click();
 
         // Visibility controls remain reversible and parent visibility governs linked drawings.
@@ -140,10 +140,10 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         assert.equal(await page.locator('#objects-panel').isVisible(), false);
         assert.equal(await page.locator('#objectName').textContent(), 'Korraldajate telk');
         await page.locator('#close').click();
-        await page.locator('#search').fill('Korraldajate'); await page.locator('#results button').click();
+        await page.locator('#objects-toggle').click(); await page.locator('#objects-search').fill('Korraldajate'); await page.locator('.object-row').first().click();
         assert.match(await page.locator('#details').textContent(), /Tool × 4/);
         assert.doesNotMatch(await page.locator('#details').textContent(), /Asukoht:|pööre:|\bpx\b/);
-        await page.locator('#close').click(); await page.locator('#search').fill(''); await page.locator('#fit').click();
+        await page.locator('#close').click();  await page.locator('#fit').click();
         const beforePan = await page.locator('#world').getAttribute('transform');
         await page.mouse.move(180, 420); await page.mouse.down(); await page.mouse.move(215, 460); await page.mouse.up();
         assert.notEqual(await page.locator('#world').getAttribute('transform'), beforePan);
@@ -153,21 +153,31 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: 70, y: 400, id: 1}, {x: 290, y: 400, id: 2}]});
         await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
         assert.notEqual(await page.locator('#world').getAttribute('transform'), beforePinch);
-        await page.locator('#search').fill('WC'); await page.locator('#results button').click();
-        await page.locator('#close').click(); await page.locator('#search').fill('');
+        await page.locator('#objects-toggle').click(); await page.locator('#objects-search').fill('WC'); await page.locator('.object-row').first().click();
+        await page.locator('#close').click();
         await page.locator('[data-id="WC"] rect:not(.selection-halo)').first().tap();
         assert.equal(await page.locator('#objectName').textContent(), 'WC');
         await page.locator('#layers input[value="Kaablid"]').uncheck();
         assert.equal(await page.locator('[data-id^="cable:"]').first().isVisible(), false);
         await page.locator('#layers input[value="Kaablid"]').check();
         assert.equal(await page.locator('[data-id^="cable:"]').first().isVisible(), true);
-        await page.locator('#search').fill('juhised'); await page.locator('#results button').click();
-        await page.locator('#close').click(); await page.locator('#search').fill('');
+        await page.locator('#objects-toggle').click(); await page.locator('#objects-search').fill('juhised'); await page.locator('.object-row').first().click();
+        await page.locator('#close').click();
         await page.screenshot({path: path.join(folder, 'mobile-text.png')});
         await page.goto(pathToFileURL(path.join(folder, 'organizer/index.html')).href);
         assert.equal(await page.locator('[data-id^="cable:"]').count(), 0);
         assert.equal(await page.locator('[data-id^="power"]').count(), 0);
         assert.doesNotMatch(await page.locator('#plan-data').textContent(), /Tehniline kaablimärkus/);
+        await page.goto(pathToFileURL(path.join(folder, 'permit/index.html')).href);
+        assert.equal(await page.locator('#search').count(), 0);
+        assert.equal(await page.locator('[data-id="text"]').count(), 0);
+        assert.equal(await page.locator('[data-id^="power"]').count(), 0);
+        assert.equal(await page.locator('[data-id^="cable:"]').count(), 0);
+        await page.locator('#objects-toggle').click();
+        await page.locator('#objects-search').fill('Korraldajate');
+        await page.locator('.object-row').click();
+        assert.match(await page.locator('#details').textContent(), /12 × 8 m/);
+        assert.doesNotMatch(await page.locator('#plan-data').textContent(), /inventory|equipment|notes|stoneCount|locked|group|Tool|Tehniline/);
         assert.deepEqual(errors, []);
         console.log('PASS: reversible object/group/layer visibility, dependencies, collapsing/scrolling, gentle navigation, logical fence networks, desktop/mobile object panel, adaptive selection outlines, cable privacy, text/icons/colors, zoom, mobile search/tap/pan/pinch');
     } finally { await browser.close(); }

@@ -19,7 +19,7 @@ final class WebViewLegendMapper {
             PlannerObject source = plan.findObject(id).orElse(null);
             List<String> members = List.of(id);
             if (source instanceof FenceRow row) {
-                var network = plan.fenceNetworkRows(row.id());
+                var network = plan.fenceNetworkRows(row.id()).stream().filter(f -> byId.containsKey(f.id())).toList();
                 source = network.getFirst();
                 members = network.stream().map(PlannerObject::id).filter(byId::containsKey).toList();
                 drawing = byId.get(source.id());
@@ -43,7 +43,7 @@ final class WebViewLegendMapper {
                 entry.put("detail", String.format(Locale.ROOT, "%s · %.1f m%s", drawing.get("connector"), drawing.get("lengthMeters"),
                         ((String) drawing.get("lengths")).isBlank() ? "" : " · " + drawing.get("lengths")));
             } else if (source instanceof FenceRow row) {
-                var network = plan.fenceNetworkRows(row.id());
+                var network = plan.fenceNetworkRows(row.id()).stream().filter(f -> byId.containsKey(f.id())).toList();
                 int count = network.stream().mapToInt(FenceRow::segmentCount).sum();
                 double length = network.stream().mapToDouble(FenceRow::totalLengthMeters).sum();
                 int stoneCount = stones.getOrDefault(row.id(), 0);

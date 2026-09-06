@@ -6,16 +6,14 @@
 [hidden] { display: none !important; }
 body { margin: 0; font: 16px system-ui; color: #17263c; background: #eef2f6; }
 header { padding: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: white; border-bottom: 1px solid #cbd5e1; }
+header > div { flex: 1; }
 h1 { font-size: 18px; margin: 0; }
 small { color: #526079; }
 button, input { font: inherit; border: 1px solid #b8c5d6; border-radius: 6px; padding: 10px; background: white; }
 button { cursor: pointer; min-height: 44px; }
 button:focus-visible, input:focus-visible { outline: 3px solid #2563eb; outline-offset: -3px; }
-#search { flex: 1; min-width: 140px; }
 #viewport { position: absolute; inset: 130px 0 0; overflow: hidden; touch-action: none; }
 svg { width: 100%; height: 100%; display: block; }
-#results { position: absolute; top: 115px; left: 12px; z-index: 4; background: white; max-height: 40vh; overflow: auto; max-width: 90vw; box-shadow: 0 4px 16px #0002; }
-#results button { display: block; width: 100%; text-align: left; }
 #layers { padding: 8px 12px; display: flex; gap: 12px; overflow: auto; white-space: nowrap; background: white; }
 #layers label { min-height: 32px; display: flex; align-items: center; gap: 5px; }
 #info { position: absolute; bottom: 12px; left: 12px; right: 12px; max-height: 42vh; overflow: auto; background: white; padding: 16px; border-radius: 10px; box-shadow: 0 4px 24px #0003; z-index: 3; }
@@ -49,8 +47,8 @@ svg { width: 100%; height: 100%; display: block; }
 @media (min-width: 700px) { #info { right: auto; width: 370px; } }
 @media (max-width: 699px) { #objects-panel { z-index: 10; border: 0; padding-top: env(safe-area-inset-top); } }
 </style>
-<header id="toolbar"><div><h1 id="title"></h1><small id="profile"></small></div><button id="objects-toggle" aria-controls="objects-panel" aria-expanded="false">Objektid</button><input id="search" type="search" placeholder="Otsi objekti nime…" aria-label="Otsi objekti nime"><button id="fit">Kogu plaan</button><button id="plus" aria-label="Suurenda">+</button><button id="minus" aria-label="Vähenda">−</button></header>
-<nav id="layers" aria-label="Kaardi kihid"></nav><div id="results" aria-live="polite"></div>
+<header id="toolbar"><div><h1 id="title"></h1><small id="profile"></small></div><button id="objects-toggle" aria-controls="objects-panel" aria-expanded="false">Objektid</button><button id="fit">Kogu plaan</button><button id="plus" aria-label="Suurenda">+</button><button id="minus" aria-label="Vähenda">−</button></header>
+<nav id="layers" aria-label="Kaardi kihid"></nav>
 <aside id="objects-panel" aria-labelledby="objects-title" hidden>
 <div class="panel-heading"><h2 id="objects-title">Objektid</h2><small id="objects-count" aria-live="polite"></small><button id="objects-close" aria-label="Minimeeri objektivaade">Sulge</button></div>
 <input id="objects-search" type="search" placeholder="Otsi nime, tüüpi või gruppi…" aria-label="Filtreeri objektide loendit">

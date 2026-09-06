@@ -15,11 +15,14 @@ final class WebViewExportDialog {
     private WebViewExportDialog() {}
     static void export(Stage owner, EventPlan plan, boolean organizer, Image map) {
         ChoiceDialog<String> choice = new ChoiceDialog<>(organizer ? "Korraldajavaade" : "Tehnikavaade",
-                "Korraldajavaade", "Tehnikavaade");
+                "Korraldajavaade", "Tehnikavaade", "Loataotluse vaade");
         choice.initOwner(owner); UiTheme.dialog(choice);
         choice.setTitle("Ekspordi veebivaade");
         choice.setHeaderText("Vali jagatava paketi sisu");
-        choice.setContentText("Korraldajavaade jätab elektri- ja kaabliandmed välja.");
+        Label description = new Label("Korraldajavaade jätab elektri- ja kaabliandmed välja.\nLoataotluse vaates on ainult nähtavad kaardiobjektid: inventar, märkmed, tekstikastid, grupinimed ja tehniline info jäävad välja. Objektinimed ja aluskaart säilivad.");
+        description.setWrapText(true); description.setPrefWidth(460);
+        choice.getDialogPane().setExpandableContent(description);
+        choice.getDialogPane().setExpanded(true);
         var selected = choice.showAndWait();
         if (selected.isEmpty()) return;
         FileChooser chooser = new FileChooser(); chooser.setTitle("Ekspordi veebivaade");
@@ -32,7 +35,7 @@ final class WebViewExportDialog {
             ByteArrayOutputStream png = new ByteArrayOutputStream();
             if (map != null && !ImageIO.write(SwingFXUtils.fromFXImage(map, null), "png", png))
                 throw new IOException("Kaardi PNG-kodeerimine ebaõnnestus.");
-            new WebViewExporter().exportZip(plan, selected.get().equals("Korraldajavaade") ? Profile.ORGANIZER : Profile.TECHNICIAN,
+            new WebViewExporter().exportZip(plan, switch (selected.get()) { case "Loataotluse vaade" -> Profile.PERMIT; case "Korraldajavaade" -> Profile.ORGANIZER; default -> Profile.TECHNICIAN; },
                     png.toByteArray(), map == null ? 0 : (int) map.getWidth(), map == null ? 0 : (int) map.getHeight(), file.toPath());
             completionDialog(owner).showAndWait();
         } catch (IOException | RuntimeException ex) {

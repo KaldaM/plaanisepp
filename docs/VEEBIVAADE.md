@@ -1,6 +1,6 @@
 # Staatiline veebivaade — esimene prototüüp
 
-Desktopis vali **Fail → Ekspordi veebivaade…**, vali korraldaja- või tehnikaprofiil ja salvesta ZIP. Vaikenimi on `veebivaade-Plaani_nimi.zip`. Paki see lahti ning ava `index.html` brauseris. Sama HTML on jagatav ka üksinda: kaart, andmed, stiilid ja JavaScript on sellesse kaasatud. Internetti ega serverit ei kasutata.
+Desktopis vali **Fail → Ekspordi veebivaade…**, vali korraldaja-, tehnika- või loataotluse profiil ja salvesta ZIP. Vaikenimi on `veebivaade-Plaani_nimi.zip`. Paki see lahti ning ava `index.html` brauseris. Sama HTML on jagatav ka üksinda: kaart, andmed, stiilid ja JavaScript on sellesse kaasatud. Internetti ega serverit ei kasutata.
 
 Telefonis peab faili avama JavaScripti toetavas veebibrauseris. Telefoni failihalduri HTML-eelvaade (eriti iOS Quick Look) ei pruugi seda käivitada. Alternatiiv on panna lahtipakitud failid tavalisele staatilisele veebimajutusele; rakenduse backendit pole vaja. ZIP ise pole veebileht. Füüsiliste Androidi/iOS-i seadmete failide avamise töövoog vajab veel kontrolli.
 
@@ -8,7 +8,7 @@ Telefonis peab faili avama JavaScripti toetavas veebibrauseris. Telefoni failiha
 
 - Lohista kaarti ühe sõrme või hiirega, suumi kahe sõrmega, hiirerulliga või nuppudega `+ / −`.
 - Puuduta objekti, et vaadata nime, tüüpi, mõõte, märkmeid ning inventari ja seadmeid. Kaabli valimine näitab tüüpi, pikkust ja kaablimärkusi. Pikslikoordinaate ega pöördenurki infopaneelis ei näidata.
-- Nimeotsingu tulemuse valimine viib objekti juurde. Ka peidetud objekt on otsitav ja tuuakse valimisel nähtavale.
+- Otsing asub ainult objektide legendis; tulemuse valimine viib objekti juurde. Ka peidetud objekt on otsitav ja tuuakse valimisel nähtavale.
 - Nupp **Objektid** avab grupeeritud objektide loendi: arvutis vasakpoolse paneelina ja telefonis täisekraanil. Ridadel on desktopiga samad tüübiikoonid, värvid ning mõõdu-/koguseinfo. Filtreerida saab nime, tüübi ja grupi järgi. Rea valimine viib kaardil kogu objekti juurde; telefonis loend sulgub. „Sulge” ja Escape minimeerivad loendi.
 - Rea ja grupi silmanupp peidab või näitab objekti/gruppi. Grupi peitmine säilitab üksikobjektide eraldi peitmise. Otsingust või legendist peidetud objektile liikumine taastab selle ning vajadusel tema lähteobjektide nähtavuse; silmanupuga saab selle uuesti peita.
 - Grupi pealkiri pakib read kokku või lahti; kaablite grupp on alati viimane. Kaardilt valimine avab vastava grupi ja kerib avatud legendi valitud reani. Legendist liikumine säilitab suumi või vähendab seda, kui terve objekt ei mahu vaatesse.
@@ -54,3 +54,13 @@ Selle etapi lõppkontrollis läbisid Java 25-ga 199 testi, `git diff --check`, b
 Legendi nähtavuse täiendus ekspordib eraldi `hidden`, `groupHidden` ning seotud objektide `dependsOn` ID-d. Brauser arvutab nende ja kihtide põhjal nähtavuse uuesti, vältides püsivaid nähtavuserandeid. Puuduv või tsükliline sõltuvus jääb peidetuks. Lisaväljad on skeemi 1 tagasiühilduv täiendus; korraldajaprofiili tehnilise info väljajätmine säilib.
 
 Nähtavuse ja navigeerimise etapi lõppkontroll: 200 Java testi (`./gradlew clean test --no-daemon`, Java 25), brauseri regressioonitest ning `git diff --check` läbisid. Brauseritest kontrollib eraldi objekti/grupi/kihi peitmist, sõltuvuste taastumist, kaabli enda peitmisoleku säilimist, puuduvaid/tsüklilisi sõltuvusi, gruppide kokkupakkimist ja valikuni kerimist ning suumi säilimist. Arvuti- ja mobiililegendi kuvatõmmised tekivad kontrollplaani kataloogi.
+
+## Loataotluse vaade
+
+Ekspordidialoogi **Loataotluse vaade** (`PERMIT`) loob piiratud sisuga paketi. Alles jäävad nähtavate telkide, kujundite, markerite, alade, joonte ja aedade nimed, geomeetria, mõõdud, värvid ja tüübiikoonid ning aluskaart. Peidetud objektid, peidetud gruppide liikmed ja desktopis väljalülitatud tüübid jäetakse välja juba core'i teisenduses. Osaliselt peidetud aiavõrk sisaldab ainult eksporditavaid osi ja nende mõõte.
+
+Lubatud väljade loend jätab nii joonistusandmetest kui legendist välja märkmed, inventari, seadmed, grupinimed, lukustusinfo, aiakivide kogused ja tehnilised andmed. Kõik tekstikastid jäetakse välja, sest need võivad sisaldada inventari, väljundeid või sisemisi juhiseid. Paketi saaja ei saa välja jäetud objekte nähtavale lülitada. Rakenduse plaan ja muud ekspordiprofiilid säilivad muutmata.
+
+Objektide nimed ja aluskaardi pildile juba kantud sisu säilivad. Enne jagamist ava eksporditud HTML ning kontrolli neid. See profiil määrab jagatava info ulatuse; see ei kontrolli kohaliku omavalitsuse taotluse nõudeid.
+
+Loataotluse profiili ja ühise legendiotsingu lõppkontrollis läbisid 201 Java testi (Java 25), brauseri regressioonitest ja `git diff --check`. Kasutaja saadetud `veebivaade-kahekymneteine-4/index.html` avati otse Edge’is: 67 joonistatavat osa ja 48 legendikirjet, JavaScripti vigu ei olnud. Vaadati arvuti- ja mobiilisuuruse kuvatõmmiseid; füüsilist telefoni ei kasutatud. Uue loataotluse profiili välimust kontrolliti eraldi genereeritud kontrollplaaniga.

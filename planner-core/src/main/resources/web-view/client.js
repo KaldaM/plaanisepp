@@ -213,7 +213,7 @@ function render(o) {
 }
 
 $('title').textContent = plan.name || 'Nimetu plaan';
-$('profile').textContent = (plan.profile === 'ORGANIZER' ? 'Korraldajavaade' : 'Tehnikavaade') + ' · ainult vaatamiseks';
+$('profile').textContent = ({ORGANIZER: 'Korraldajavaade', TECHNICIAN: 'Tehnikavaade', PERMIT: 'Loataotluse vaade'}[plan.profile]) + ' · ainult vaatamiseks';
 if (plan.map.src) svg('image', {href: $('map-data').textContent || plan.map.src, x: 0, y: 0, width: plan.map.width, height: plan.map.height});
 $('status').textContent = plan.map.src ? 'Lohista · suumi kahe sõrmega' : 'Aluskaart puudub';
 plan.objects.forEach(render);
@@ -266,7 +266,7 @@ function show(o) {
     para(o.type + (o.group ? ' · ' + o.group : ''));
     if (o.widthMeters) para(`Mõõdud: ${o.widthMeters} × ${o.heightMeters} m`);
     if (o.lengthMeters) para(`Pikkus: ${Number(o.lengthMeters.toFixed(1))} m` + (o.segments ? ` · ${o.segments} aeda` : ''));
-    if (o.parts) para(`${o.parts} osa · ${o.stoneCount} aiakivi`);
+    if (o.parts) para(`${o.parts} osa` + ('stoneCount' in o ? ` · ${o.stoneCount} aiakivi` : ''));
     if (o.connector) para(o.connector);
     if (o.lengths) para('Kaablitükid: ' + o.lengths);
     if (o.notes) para(o.notes);
@@ -293,19 +293,9 @@ function go(o) {
         ty = viewport.clientHeight * .30 - (top + bottom) / 2 * scale;
         update();
     }
-    update(); show(o); $('results').replaceChildren();
+    update(); show(o);
     if (mobile()) $('close').focus({preventScroll: true});
 }
-$('search').addEventListener('input', () => {
-    const q = $('search').value.trim().toLocaleLowerCase('et'); $('results').replaceChildren();
-    if (!q) return;
-    const matches = entries.filter(o => o.name.toLocaleLowerCase('et').includes(q));
-    for (const o of matches) {
-        const b = document.createElement('button'); b.textContent = o.name + ' · ' + o.type;
-        b.onclick = () => go(o); $('results').append(b);
-    }
-    if (!matches.length) $('results').textContent = 'Vasteid ei leitud';
-});
 for (const type of enabled) {
     const label = document.createElement('label'), c = document.createElement('input');
     c.type = 'checkbox'; c.checked = true; c.value = type;
@@ -512,7 +502,6 @@ function layout() {
     const widthBefore = viewport.clientWidth;
     const side = !mobile() && !$('objects-panel').hidden ? Math.min(360, window.innerWidth * .36) : 0;
     viewport.style.top = top + 'px'; viewport.style.left = side + 'px';
-    $('results').style.top = top + 'px';
     $('objects-panel').style.top = mobile() ? '0px' : top + 'px';
     $('objects-panel').style.width = mobile() ? '100%' : side + 'px';
     const modal = mobile() && !$('objects-panel').hidden;
