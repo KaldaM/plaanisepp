@@ -56,7 +56,7 @@ public final class WebViewMapper {
         Set<String> allowed = Set.of("id", "name", "type", "x", "y", "rotation", "opacity", "visible",
                 "shape", "width", "height", "color", "anchor", "preset", "widthMeters", "heightMeters",
                 "points", "strokeWidth", "lengthMeters", "segments", "adaptive", "symbol",
-                "memberIds", "colors", "icon", "typeName", "parts");
+                "memberIds", "colors", "icon", "typeName", "parts", "label");
         Map<String, Object> result = new LinkedHashMap<>();
         source.forEach((key, value) -> { if (allowed.contains(key)) result.put(key, value); });
         return Collections.unmodifiableMap(result);
@@ -104,6 +104,7 @@ public final class WebViewMapper {
             }
             default -> throw new IllegalArgumentException("Veebieksport ei toeta objekti: " + o.getClass().getSimpleName());
         }
+        if (!(o instanceof TextObject)) v.put("label", label(plan, o));
         if (o instanceof InventoryContainer c) v.put("inventory", c.inventoryItems().stream()
                 .map(i -> Map.of("name", i.name(), "quantity", i.quantity(), "notes", i.notes())).toList());
         if (o instanceof EquipmentContainer c) v.put("equipment", c.equipment().stream().map(e -> {
@@ -115,6 +116,25 @@ public final class WebViewMapper {
                 .map(c -> Map.of("source", plan.findObject(c.sourceId()).map(PlannerObject::name).orElse(""),
                         "connector", c.connectorType().name(), "notes", c.cableNotes(), "lengths", c.cableLengthNotes())).toList());
         return Collections.unmodifiableMap(v);
+    }
+
+    private Map<String, Object> label(EventPlan plan, PlannerObject o) {
+        Position anchor = o.position();
+        double dx = 0, dy = -24;
+        if (o instanceof PowerSource power) { dx = power.sizePixels() / 2 + 4; dy = -power.sizePixels() / 2; }
+        else if (o instanceof MarkerObject) { dx = 34; dy = 4; }
+        else if (o instanceof CustomObject) { dx = 16; dy = -12; }
+        else if (o instanceof FenceRow fence) {
+            Position end = fence.endPosition(plan.pixelsPerMeter());
+            anchor = new Position((anchor.x() + end.x()) / 2, (anchor.y() + end.y()) / 2); dx = 8; dy = 8;
+        } else if (o instanceof AreaObject || o instanceof LineObject) {
+            List<Position> points = o instanceof AreaObject a ? a.points() : ((LineObject) o).points();
+            anchor = new Position(points.stream().mapToDouble(Position::x).average().orElse(0), points.stream().mapToDouble(Position::y).average().orElse(0));
+            dx = 8; dy = 8;
+        }
+        Position offset = o.customMapLabelPosition() ? o.mapLabelOffset() : new Position(0, 0);
+        return Map.of("x", anchor.x() + offset.x(), "y", anchor.y() + offset.y(),
+                "dx", dx, "dy", dy, "fontSize", plan.objectLabelFontSize(), "visible", o.showMapLabel());
     }
 
     private Optional<Map<String, Object>> cable(EventPlan plan, PowerConnection c) {

@@ -17,6 +17,9 @@ const collapsedGroups = new Set();
 const groupNodes = new Map();
 const rowNodes = new Map();
 let scale = 1, tx = 0, ty = 0, selected = null;
+let namesVisible = false;
+let focusedLabel = null;
+const labels = new Map();
 
 function svg(tag, attrs, parent = world) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -217,7 +220,31 @@ $('profile').textContent = ({ORGANIZER: 'Korraldajavaade', TECHNICIAN: 'Tehnikav
 if (plan.map.src) svg('image', {href: $('map-data').textContent || plan.map.src, x: 0, y: 0, width: plan.map.width, height: plan.map.height});
 $('status').textContent = plan.map.src ? 'Lohista · suumi kahe sõrmega' : 'Aluskaart puudub';
 plan.objects.forEach(render);
+for (const entry of entries) {
+    if (entry.type === 'Tekstid') continue;
+    const label = svg('text', {class: 'map-name', 'text-anchor': 'start', 'dominant-baseline': 'text-before-edge', 'aria-hidden': 'true'});
+    label.textContent = entry.name; labels.set(entry.id, label);
+}
 
+function updateLabels() {
+    for (const entry of entries) {
+        const label = labels.get(entry.id); if (!label) continue;
+        const object = nodes.get(entry.id)?.o;
+        const anchor = object?.label;
+        const visible = entry.memberIds.some(id => nodes.get(id).g.style.display !== 'none');
+        label.style.display = visible && anchor && ((namesVisible && (plan.profile === 'PERMIT' || anchor.visible)) || focusedLabel === entry.id) ? '' : 'none';
+        if (!anchor) continue;
+        // Desktop stores map offsets separately from adaptive screen-space placement.
+        const factor = adaptive(32) / 32;
+        label.setAttribute('x', anchor.x + anchor.dx * factor);
+        label.setAttribute('y', anchor.y + anchor.dy * factor);
+        label.setAttribute('font-size', adaptive(anchor.fontSize));
+        label.setAttribute('stroke-width', adaptive(2));
+    }
+}
+$('names-toggle').onclick = () => {
+    namesVisible = !namesVisible; $('names-toggle').setAttribute('aria-pressed', String(namesVisible)); update();
+};
 function update() {
     world.setAttribute('transform', `translate(${tx} ${ty}) scale(${scale})`);
     for (const state of nodes.values()) {
@@ -231,6 +258,7 @@ function update() {
         // Three screen pixels outside the original stroke, even inside adaptive text/marker groups.
         state.halo.setAttribute('stroke-width', stroke + 6);
     }
+    updateLabels();
 }
 function fit() {
     // Re-evaluate adaptive annotation bounds after changing the zoom.
@@ -255,7 +283,7 @@ function para(text) {
 }
 function show(o) {
     o = logicalByMember.get(o.id) || o;
-    selected = o.id;
+    selected = o.id; focusedLabel = o.id;
     for (const [id, state] of nodes) {
         const active = o.memberIds.includes(id);
         state.halo.style.display = active ? '' : 'none';
@@ -496,7 +524,7 @@ viewport.addEventListener('pointercancel', e => { moved = true; end(e); });
 viewport.addEventListener('lostpointercapture', e => pointers.delete(e.pointerId));
 viewport.addEventListener('wheel', e => { e.preventDefault(); const p = local(e); zoom(Math.exp(-e.deltaY * .002), p.x, p.y); }, {passive: false});
 $('fit').onclick = fit; $('plus').onclick = () => zoom(1.4); $('minus').onclick = () => zoom(1 / 1.4);
-$('close').onclick = () => { $('info').hidden = true; };
+$('close').onclick = () => { $('info').hidden = true; focusedLabel = null; update(); };
 function layout() {
     const top = $('layers').getBoundingClientRect().bottom;
     const widthBefore = viewport.clientWidth;
@@ -514,4 +542,49 @@ function layout() {
     update();
 }
 window.addEventListener('resize', () => { layout(); fit(); });
-renderList(); applyVisibility(); layout(); fit();
+renderList(); applyVisibility(); setPanel(!mobile(), false); fit();
+
+// Print a separate complete map, leaving the interactive pan/zoom and selection untouched.
+function preparePrint() {
+    $('print-title').textContent = plan.name || 'Nimetu plaan';
+    $('print-profile').textContent = $('profile').textContent;
+    const savedScale = scale;
+    // Use a stable print scale for adaptive symbols and labels regardless of the current zoom.
+    scale = Math.min(1000 / Math.max(plan.map.width, 100), 600 / Math.max(plan.map.height, 100));
+    update();
+    const clone = $('canvas').cloneNode(true); clone.removeAttribute('id');
+    const group = clone.querySelector('#world'); group.removeAttribute('id'); group.removeAttribute('transform');
+    clone.querySelectorAll('.selection-halo').forEach(n => n.remove());
+    clone.querySelectorAll('[tabindex]').forEach(n => n.removeAttribute('tabindex'));
+    clone.querySelectorAll('[data-id]').forEach(n => n.removeAttribute('data-id'));
+    $('print-map').replaceChildren(clone);
+    const box = world.getBBox();
+    const left = Math.min(0, box.x), top = Math.min(0, box.y);
+    const width = Math.max(plan.map.width, box.x + box.width, 100) - left;
+    const height = Math.max(plan.map.height, box.y + box.height, 100) - top;
+    scale = savedScale; update();
+    clone.setAttribute('viewBox', `${left - 12} ${top - 12} ${width + 24} ${height + 24}`);
+    $('print-legend').replaceChildren();
+    const heading = document.createElement('h2'); heading.textContent = 'Objektid'; $('print-legend').append(heading);
+    for (const entry of entries) {
+        if (!entry.memberIds.some(id => isVisible(id))) continue;
+        const row = document.createElement('p');
+        row.textContent = entry.name + ' · ' + (entry.typeName || entry.type)
+            + (entry.widthMeters ? ` · ${entry.widthMeters} × ${entry.heightMeters} m` : '')
+            + (entry.lengthMeters ? ` · ${Number(entry.lengthMeters.toFixed(1))} m` : '');
+        const icon = svg('svg', {viewBox: '0 0 16 16', class: 'legend-icon'}, row);
+        for (const stroke of entry.icon || []) {
+            const points = []; for (let i = 0; i < stroke.length; i += 2) points.push(`${stroke[i]},${stroke[i + 1]}`);
+            svg('polyline', {points: points.join(' '), fill: 'none', stroke: '#111827', 'stroke-width': 1.5}, icon);
+        }
+        const colors = document.createElement('span'); colors.className = 'row-colors';
+        for (const color of entry.colors || []) {
+            const swatch = document.createElement('span'); swatch.className = 'row-color'; swatch.style.backgroundColor = color;
+            colors.append(swatch);
+        }
+        row.prepend(icon, colors);
+        $('print-legend').append(row);
+    }
+}
+window.addEventListener('beforeprint', preparePrint);
+$('print').onclick = () => { preparePrint(); window.print(); };

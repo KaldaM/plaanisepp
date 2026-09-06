@@ -8693,24 +8693,15 @@ public class PlaaniseppApp extends Application {
         double labelX = object.customMapLabelPosition() ? x + object.mapLabelOffset().x() : x;
         double labelY = object.customMapLabelPosition() ? y + object.mapLabelOffset().y() : y;
         double fontSize = adaptiveMapPixels(plan.objectLabelFontSize());
-        double boxScale = fontSize / plan.objectLabelFontSize();
-        Label label = new Label(mapLabel(object));
-        label.setLayoutX(labelX);
-        label.setLayoutY(labelY);
-        label.setStyle("""
-                -fx-background-color: rgba(255,255,255,0.82);
-                -fx-border-color: rgba(17,24,39,0.35);
-                -fx-border-width: %spx;
-                -fx-background-radius: 3;
-                -fx-border-radius: 3;
-                -fx-padding: %spx %spx %spx %spx;
-                -fx-text-fill: #111827;
-                -fx-font-size: %spx;
-                """.formatted(
-                adaptiveMapPixels(1),
-                2 * boxScale, 5 * boxScale, 2 * boxScale, 5 * boxScale,
-                Double.toString(fontSize)
-        ));
+        javafx.scene.text.Text text = new javafx.scene.text.Text(object.name());
+        text.setFont(javafx.scene.text.Font.font("System", javafx.scene.text.FontWeight.SEMI_BOLD, fontSize));
+        text.setFill(javafx.scene.paint.Color.BLACK);
+        text.setStroke(javafx.scene.paint.Color.WHITE);
+        text.setStrokeType(javafx.scene.shape.StrokeType.OUTSIDE);
+        text.setStrokeWidth(adaptiveMapPixels(1));
+        Label label = new Label("", text);
+        label.setLayoutX(labelX); label.setLayoutY(labelY);
+        label.setStyle("-fx-padding: 0; -fx-background-color: transparent; -fx-border-width: 0;");
         makeSelectable(label, object);
         makeMapLabelDraggable(label, object, x, y);
         mapPane.getChildren().add(label);
@@ -10226,10 +10217,7 @@ public class PlaaniseppApp extends Application {
     }
 
     private String mapLabel(PlannerObject object) {
-        if (object.groupName().isBlank()) {
-            return object.name();
-        }
-        return "%s [%s]".formatted(object.name(), object.groupName());
+        return object.name();
     }
 
     private boolean isGroupVisible(PlannerObject object) {
@@ -14847,7 +14835,7 @@ public class PlaaniseppApp extends Application {
     }
 
     private void exportWebView() {
-        WebViewExportDialog.export(stage, plan, organizerView, loadImage(plan.mapImagePath()));
+        WebViewExportDialog.export(stage, plan, organizerView, loadImage(plan.mapImagePath()), getHostServices()::showDocument);
     }
 
     private void exportSummary() {

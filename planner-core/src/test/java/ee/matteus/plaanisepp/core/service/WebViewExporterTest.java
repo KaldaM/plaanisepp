@@ -70,6 +70,17 @@ class WebViewExporterTest {
         assertEquals("PRIVATE_NOTE", tent.notes()); assertTrue(hidden.hidden());
     }
 
+    @Test void exportsDesktopLabelAnchorsAndCustomOffsetsWithoutGroupText() {
+        var tent = new Tent("label-tent", "Telk", new Position(40, 60));
+        tent.setMapLabelOffset(new Position(15, -7)); tent.setGroupName("Sisemine grupp");
+        plan.addObject(tent);
+        var label = (Map<?, ?>) view().objects().getFirst().get("label");
+        assertEquals(55.0, label.get("x")); assertEquals(53.0, label.get("y"));
+        assertEquals(-24.0, label.get("dy")); assertEquals(plan.objectLabelFontSize(), label.get("fontSize"));
+        var publicLabel = mapper.map(plan, WebViewMapper.Profile.PERMIT, 0, 0, false).objects().getFirst().get("label");
+        assertEquals(label, publicLabel);
+    }
+
     @Test void exportsVersionAndValidJsonForEmptyAndMaplessPlans() throws Exception {
         var json = new ObjectMapper().readTree(mapper.toJson(mapper.map(plan, WebViewMapper.Profile.ORGANIZER, 0, 0, false)));
         assertEquals(1, json.get("schemaVersion").asInt());

@@ -21,7 +21,8 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         for (const id of ['WC', 'SECURITY', 'INFO', 'START_FINISH', 'SAUNA', 'MEMBER'])
             assert.equal(await page.locator(`[data-id="${id}"] rect:not(.selection-halo)`).first().getAttribute('width'), '28');
 
-        await page.locator('#objects-toggle').click();
+        assert.equal(await page.locator('#objects-panel').isVisible(), true);
+        assert.ok((await page.locator('#objects-toggle').boundingBox()).x > (await page.locator('#title').boundingBox()).x);
         const panel = await page.locator('#objects-panel').boundingBox();
         assert.equal(panel.x, 0); assert.equal(panel.width, 360);
         assert.equal((await page.locator('#viewport').boundingBox()).x, 360);
@@ -94,6 +95,46 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         assert.equal(gentle, .2);
         await page.locator('#close').click();
         await page.locator('#objects-close').click();
+
+        await page.locator('#names-toggle').click();
+        assert.equal(await page.locator('#names-toggle').getAttribute('aria-pressed'), 'true');
+        assert.ok(await page.locator('.map-name:visible').count() > 0);
+        const labelState = await page.evaluate(() => {
+            const entry = entries.find(o => o.id === 'fence');
+            return [...labels.values()].filter(n => n.textContent === entry.name).length;
+        });
+        assert.equal(labelState, 1);
+        for (const zoom of [.02, .1, 1, 4]) {
+            const actual = await page.evaluate(z => {
+                scale = z; update();
+                const label = labels.get('tent');
+                return {x: +label.getAttribute('x'), y: +label.getAttribute('y'), font: +label.getAttribute('font-size')};
+            }, zoom);
+            const k = Math.min(1.6, Math.max(1, Math.max(zoom, .1))) / Math.max(zoom, .1);
+            assert.equal(actual.x, 500); assert.ok(Math.abs(actual.y - (350 - 24 * k)) < .001);
+            assert.ok(actual.font * zoom < 30);
+        }
+        await page.evaluate(() => {
+            namesVisible = false;
+            nodes.get('tent').o.label.visible = false;
+            show(nodes.get('tent').o);
+        });
+        assert.equal(await page.evaluate(() => labels.get('tent').style.display), '');
+        await page.locator('#close').click();
+        assert.equal(await page.evaluate(() => labels.get('tent').style.display), 'none');
+        await page.evaluate(() => { nodes.get('tent').o.label.visible = true; namesVisible = true; update(); });
+        const printState = await page.evaluate(() => {
+            const original = {scale, tx, ty, selected}; preparePrint();
+            return {same: JSON.stringify(original) === JSON.stringify({scale, tx, ty, selected}),
+                selection: document.querySelectorAll('#print-map .selection-halo').length,
+                viewBox: document.querySelector('#print-map svg').getAttribute('viewBox')};
+        });
+        assert.equal(printState.same, true); assert.equal(printState.selection, 0);
+        assert.ok(printState.viewBox);
+        assert.ok(await page.locator('#print-legend .legend-icon').count() > 0);
+        assert.ok(await page.locator('#print-legend .row-color').count() > 0);
+        await page.evaluate(() => $('print-map').replaceChildren());
+        await page.locator('#names-toggle').click();
 
         // Every outline uses the shape's own geometry/transform, with a constant 3px outer margin.
         for (const id of ['power0', 'WC', 'text']) {
@@ -178,6 +219,14 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         await page.locator('.object-row').click();
         assert.match(await page.locator('#details').textContent(), /12 × 8 m/);
         assert.doesNotMatch(await page.locator('#plan-data').textContent(), /inventory|equipment|notes|stoneCount|locked|group|Tool|Tehniline/);
+        await page.locator('#close').click();
+        await page.evaluate(() => { nodes.get('tent').o.label.visible = false; });
+        await page.locator('#names-toggle').click();
+        assert.equal(await page.evaluate(() => labels.get('tent').style.display), '');
+        await page.locator('#names-toggle').click();
+        assert.equal(await page.evaluate(() => labels.get('tent').style.display), 'none');
+        await page.evaluate(() => { namesVisible = true; update(); preparePrint(); });
+        await page.pdf({path: path.join(folder, 'permit.pdf'), preferCSSPageSize: true, printBackground: true});
         assert.deepEqual(errors, []);
         console.log('PASS: reversible object/group/layer visibility, dependencies, collapsing/scrolling, gentle navigation, logical fence networks, desktop/mobile object panel, adaptive selection outlines, cable privacy, text/icons/colors, zoom, mobile search/tap/pan/pinch');
     } finally { await browser.close(); }

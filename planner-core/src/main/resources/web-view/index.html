@@ -6,7 +6,8 @@
 [hidden] { display: none !important; }
 body { margin: 0; font: 16px system-ui; color: #17263c; background: #eef2f6; }
 header { padding: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: white; border-bottom: 1px solid #cbd5e1; }
-header > div { flex: 1; }
+header > div { flex: 0 1 auto; }
+#names-toggle { margin-left: auto; }
 h1 { font-size: 18px; margin: 0; }
 small { color: #526079; }
 button, input { font: inherit; border: 1px solid #b8c5d6; border-radius: 6px; padding: 10px; background: white; }
@@ -46,8 +47,21 @@ svg { width: 100%; height: 100%; display: block; }
 .row-state:empty { display: none; }
 @media (min-width: 700px) { #info { right: auto; width: 370px; } }
 @media (max-width: 699px) { #objects-panel { z-index: 10; border: 0; padding-top: env(safe-area-inset-top); } }
+.map-name { pointer-events: none; fill: black; stroke: white; paint-order: stroke; font-weight: 600; }
+#print-sheet { display: none; }
+@page { size: A4 landscape; margin: 10mm; }
+@media print {
+    body { background: white; }
+    body > :not(#print-sheet) { display: none !important; }
+    #print-sheet { display: block !important; color: #17263c; background: white; }
+    #print-sheet h1 { font-size: 18pt; margin-bottom: 3mm; }
+    #print-map { width: 277mm; height: 165mm; }
+    #print-legend { break-before: page; columns: 2; font-size: 10pt; }
+    #print-legend h2 { column-span: all; font-size: 14pt; margin-top: 0; }
+    #print-legend p { display: flex; align-items: center; gap: 6px; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid; margin: 0 0 3mm; }
+}
 </style>
-<header id="toolbar"><div><h1 id="title"></h1><small id="profile"></small></div><button id="objects-toggle" aria-controls="objects-panel" aria-expanded="false">Objektid</button><button id="fit">Kogu plaan</button><button id="plus" aria-label="Suurenda">+</button><button id="minus" aria-label="Vähenda">−</button></header>
+<header id="toolbar"><div><h1 id="title"></h1><small id="profile"></small></div><button id="objects-toggle" aria-controls="objects-panel" aria-expanded="false">Objektid</button><button id="names-toggle" aria-pressed="false">Nimed kaardil</button><button id="print">Prindi / PDF</button><button id="fit">Kogu plaan</button><button id="plus" aria-label="Suurenda">+</button><button id="minus" aria-label="Vähenda">−</button></header>
 <nav id="layers" aria-label="Kaardi kihid"></nav>
 <aside id="objects-panel" aria-labelledby="objects-title" hidden>
 <div class="panel-heading"><h2 id="objects-title">Objektid</h2><small id="objects-count" aria-live="polite"></small><button id="objects-close" aria-label="Minimeeri objektivaade">Sulge</button></div>
@@ -56,6 +70,7 @@ svg { width: 100%; height: 100%; display: block; }
 </aside>
 <main id="viewport" aria-label="Plaanikaart"><svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="world"></g></svg></main>
 <aside id="info" hidden><button id="close" aria-label="Sulge objektiinfo">×</button><h2 id="objectName"></h2><div id="details"></div></aside><small id="status"></small>
+<section id="print-sheet"><h1 id="print-title"></h1><p id="print-profile"></p><div id="print-map"></div><div id="print-legend"></div></section>
 <script id="plan-data" type="application/json">__PLAN_DATA__</script>
 <script id="map-data" type="text/plain">__MAP_DATA__</script>
 <script>
