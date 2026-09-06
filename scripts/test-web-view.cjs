@@ -45,6 +45,56 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         await page.locator('#search').fill('');
         await page.locator('#objects-close').click();
 
+        // Visibility controls remain reversible and parent visibility governs linked drawings.
+        await page.locator('#objects-toggle').click();
+        assert.equal(await page.locator('#objects-list section').last().getAttribute('data-group'), 'plaanisepp_cables');
+        const eye = id => page.locator(`[data-entry-id="${id}"]`).locator('..').locator('.visibility-toggle');
+        const shown = id => page.locator(`[data-id="${id}"]`).evaluate(n => n.style.display !== 'none');
+        await eye('tent').click();
+        assert.equal(await shown('tent'), false); assert.equal(await shown('text'), false);
+        await page.locator('[data-entry-id="tent"]').click();
+        assert.equal(await shown('tent'), true); assert.equal(await shown('text'), true);
+        await eye('tent').click(); assert.equal(await shown('tent'), false);
+        await eye('tent').click(); assert.equal(await shown('text'), true);
+        const cableId = await page.evaluate(() => plan.objects.find(o => o.dependsOn?.includes('power0')).id);
+        await eye('power0').click(); assert.equal(await shown(cableId), false);
+        await eye('power0').click(); assert.equal(await shown(cableId), true);
+        await eye(cableId).click();
+        await eye('power0').click(); await eye('power0').click();
+        assert.equal(await shown(cableId), false); // Independent cable hiding survives parent toggles.
+        await eye(cableId).click();
+        const group = page.locator('section[data-group="Määramata"]');
+        await eye('WC').click();
+        await group.locator('.group-header .visibility-toggle').click();
+        assert.equal(await shown('tent'), false); assert.equal(await shown(cableId), false);
+        await group.locator('.group-header .visibility-toggle').click();
+        assert.equal(await shown('tent'), true); assert.equal(await shown('WC'), false);
+        await eye('WC').click();
+        await page.locator('#layers input[value="Telgid"]').uncheck();
+        assert.equal(await shown('text'), false); assert.equal(await shown(cableId), false);
+        await page.locator('#layers input[value="Telgid"]').check();
+        assert.equal(await shown('text'), true); assert.equal(await shown(cableId), true);
+        assert.deepEqual(await page.evaluate(() => {
+            const o = nodes.get('tent').o;
+            o.dependsOn = ['missing']; applyVisibility(); const missing = isVisible('tent');
+            o.dependsOn = ['text']; applyVisibility(); const cycle = isVisible('tent');
+            delete o.dependsOn; applyVisibility(); return {missing, cycle};
+        }), {missing: false, cycle: false});
+        await group.locator('.group-collapse').click();
+        assert.equal(await page.locator('[data-entry-id="tent"]').isVisible(), false);
+        await page.evaluate(() => show(plan.objects.find(o => o.id === 'tent')));
+        assert.equal(await page.locator('[data-entry-id="tent"]').isVisible(), true);
+        assert.equal(await group.locator('.group-collapse').getAttribute('aria-expanded'), 'true');
+        const rowBox = await page.locator('[data-entry-id="tent"]').boundingBox();
+        const listBox = await page.locator('#objects-list').boundingBox();
+        assert.ok(rowBox.y >= listBox.y && rowBox.y + rowBox.height <= listBox.y + listBox.height);
+        const gentle = await page.evaluate(() => {
+            scale = .2; update(); go(entries.find(o => o.id === 'WC')); return scale;
+        });
+        assert.equal(gentle, .2);
+        await page.locator('#close').click();
+        await page.locator('#objects-close').click();
+
         // Every outline uses the shape's own geometry/transform, with a constant 3px outer margin.
         for (const id of ['power0', 'WC', 'text']) {
             for (const zoom of [.15, .25, 1, 2, 6]) {
@@ -119,6 +169,6 @@ const folder = path.resolve(process.argv[2] || 'planner-core/build/web-view-fixt
         assert.equal(await page.locator('[data-id^="power"]').count(), 0);
         assert.doesNotMatch(await page.locator('#plan-data').textContent(), /Tehniline kaablimärkus/);
         assert.deepEqual(errors, []);
-        console.log('PASS: logical fence networks, desktop/mobile object panel, adaptive selection outlines, cable privacy, text/icons/colors, zoom, mobile search/tap/pan/pinch');
+        console.log('PASS: reversible object/group/layer visibility, dependencies, collapsing/scrolling, gentle navigation, logical fence networks, desktop/mobile object panel, adaptive selection outlines, cable privacy, text/icons/colors, zoom, mobile search/tap/pan/pinch');
     } finally { await browser.close(); }
 })().catch(error => {console.error(error); process.exitCode = 1;});

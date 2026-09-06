@@ -10,6 +10,9 @@ Telefonis peab faili avama JavaScripti toetavas veebibrauseris. Telefoni failiha
 - Puuduta objekti, et vaadata nime, tüüpi, mõõte, märkmeid ning inventari ja seadmeid. Kaabli valimine näitab tüüpi, pikkust ja kaablimärkusi. Pikslikoordinaate ega pöördenurki infopaneelis ei näidata.
 - Nimeotsingu tulemuse valimine viib objekti juurde. Ka peidetud objekt on otsitav ja tuuakse valimisel nähtavale.
 - Nupp **Objektid** avab grupeeritud objektide loendi: arvutis vasakpoolse paneelina ja telefonis täisekraanil. Ridadel on desktopiga samad tüübiikoonid, värvid ning mõõdu-/koguseinfo. Filtreerida saab nime, tüübi ja grupi järgi. Rea valimine viib kaardil kogu objekti juurde; telefonis loend sulgub. „Sulge” ja Escape minimeerivad loendi.
+- Rea ja grupi silmanupp peidab või näitab objekti/gruppi. Grupi peitmine säilitab üksikobjektide eraldi peitmise. Otsingust või legendist peidetud objektile liikumine taastab selle ning vajadusel tema lähteobjektide nähtavuse; silmanupuga saab selle uuesti peita.
+- Grupi pealkiri pakib read kokku või lahti; kaablite grupp on alati viimane. Kaardilt valimine avab vastava grupi ja kerib avatud legendi valitud reani. Legendist liikumine säilitab suumi või vähendab seda, kui terve objekt ei mahu vaatesse.
+- Kaabel on nähtav ainult siis, kui nii lähtekilp kui tarbija on nähtavad. Seotud inventari-, väljundi- ja muud tekstikastid järgivad oma lähteobjekti nähtavust; nende enda peitmise valik säilib.
 - Aiavõrgu mistahes osa puudutamine valib terve võrgu. Otsingus ja objektivaates on võrk ühe reana, koos aedade arvu, kogupikkuse, aiakivide ja osade arvuga.
 - Tüübipõhised kihilülitid peidavad ja taastavad objekte; `Kogu plaan` mahutab kaardi ja nähtavad objektid ekraanile.
 - Kõik toimingud muudavad ainult brauseri vaadet. Plaani muuta ega salvestada ei saa.
@@ -47,3 +50,7 @@ Kuvamisparanduste järel läbisid 196 Java testi ja brauseri regressioonitest. E
 Objektivaate testid kontrollivad lisaks aiavõrgu ühist identiteeti ja kihistuse säilimist, ühendamata aedade eristamist, legendiikoonide täpset võrdsust desktopiga, paneeli asukohta arvutis/täisekraani telefonis ning valikukontuuri mõõte suumidel 0,15–6. Kasutaja `kahekymneteine` kontrollkoopias säilitati saadetud ekspordi 70 joonistatavat osa ja aluskaart; varasema samanimelise `.pplan` 21 kattuva aiaosa ID kaudu lisati võrguühendused. Tulemuseks oli 51 loogilist objekti ning kaks aiavõrku (5 ja 16 osa). Originaalfaile ei muudetud.
 
 Selle etapi lõppkontrollis läbisid Java 25-ga 199 testi, `git diff --check`, brauseri regressioonitest ja kasutaja plaani kontrollkoopia test arvuti- ning telefonivaates.
+
+Legendi nähtavuse täiendus ekspordib eraldi `hidden`, `groupHidden` ning seotud objektide `dependsOn` ID-d. Brauser arvutab nende ja kihtide põhjal nähtavuse uuesti, vältides püsivaid nähtavuserandeid. Puuduv või tsükliline sõltuvus jääb peidetuks. Lisaväljad on skeemi 1 tagasiühilduv täiendus; korraldajaprofiili tehnilise info väljajätmine säilib.
+
+Nähtavuse ja navigeerimise etapi lõppkontroll: 200 Java testi (`./gradlew clean test --no-daemon`, Java 25), brauseri regressioonitest ning `git diff --check` läbisid. Brauseritest kontrollib eraldi objekti/grupi/kihi peitmist, sõltuvuste taastumist, kaabli enda peitmisoleku säilimist, puuduvaid/tsüklilisi sõltuvusi, gruppide kokkupakkimist ja valikuni kerimist ning suumi säilimist. Arvuti- ja mobiililegendi kuvatõmmised tekivad kontrollplaani kataloogi.

@@ -10,7 +10,11 @@ const enabled = new Set(plan.objects.map(o => o.type));
 const entries = plan.entries || plan.objects.map(o => ({...o, memberIds: [o.id], colors: [o.color]}));
 const logicalByMember = new Map();
 for (const entry of entries) for (const id of entry.memberIds) logicalByMember.set(id, entry);
-const revealed = new Set();
+const groupKey = o => o.type === 'Kaablid' ? 'plaanisepp_cables' : (o.group || 'Määramata');
+const hiddenObjects = new Set(plan.objects.filter(o => o.hidden ?? !o.visible).map(o => o.id));
+const hiddenGroups = new Set(plan.objects.filter(o => o.groupHidden).map(groupKey));
+const collapsedGroups = new Set();
+const groupNodes = new Map();
 const rowNodes = new Map();
 let scale = 1, tx = 0, ty = 0, selected = null;
 
@@ -257,7 +261,7 @@ function show(o) {
         state.halo.style.display = active ? '' : 'none';
         state.g.setAttribute('aria-pressed', String(active));
     }
-    syncRows(); update();
+    syncRows(); update(); revealRow(o);
     $('objectName').textContent = o.name; $('details').replaceChildren();
     para(o.type + (o.group ? ' · ' + o.group : ''));
     if (o.widthMeters) para(`Mõõdud: ${o.widthMeters} × ${o.heightMeters} m`);
@@ -275,11 +279,10 @@ function show(o) {
 function go(o) {
     o = logicalByMember.get(o.id) || o;
     if (mobile() && !$('objects-panel').hidden) setPanel(false, false);
-    enabled.add(o.type);
-    document.querySelectorAll('#layers input').forEach(c => c.checked = enabled.has(c.value));
-    revealed.add(o.id); applyVisibility();
+    revealObject(o);
+    applyVisibility();
     // Fit the entire logical object (including every fence row), not just the touched row.
-    scale = Math.max(scale, 1); update();
+    update();
     for (let i = 0; i < 3; i++) {
         const boxes = o.memberIds.map(id => nodes.get(id).g.getBBox());
         const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
@@ -313,21 +316,68 @@ for (const type of enabled) {
     label.append(c, document.createTextNode(type)); $('layers').append(label);
 }
 
-function applyVisibility() {
-    for (const o of plan.objects) {
-        const entry = logicalByMember.get(o.id);
-        nodes.get(o.id).g.style.display = enabled.has(o.type) && (o.visible || revealed.has(entry.id)) ? '' : 'none';
-    }
-    syncRows();
+// Visibility is recomputed from independent object/group/layer state and explicit dependencies.
+function isVisible(id, visiting = new Set()) {
+    const o = nodes.get(id)?.o;
+    if (!o || visiting.has(id) || hiddenObjects.has(id) || hiddenGroups.has(groupKey(o)) || !enabled.has(o.type)) return false;
+    const next = new Set(visiting); next.add(id);
+    return (o.dependsOn || []).every(parent => isVisible(parent, next));
 }
-
+function revealObject(entry, visited = new Set()) {
+    for (const id of entry.memberIds) {
+        if (visited.has(id)) continue;
+        visited.add(id);
+        const o = nodes.get(id)?.o;
+        if (!o) continue;
+        hiddenObjects.delete(id); hiddenGroups.delete(groupKey(o)); enabled.add(o.type);
+        for (const parent of o.dependsOn || []) {
+            const dependency = logicalByMember.get(parent);
+            if (dependency) revealObject(dependency, visited);
+        }
+    }
+    document.querySelectorAll('#layers input').forEach(c => c.checked = enabled.has(c.value));
+}
+function applyVisibility() {
+    for (const o of plan.objects) nodes.get(o.id).g.style.display = isVisible(o.id) ? '' : 'none';
+    syncRows(); update();
+}
+function revealRow(entry) {
+    const key = groupKey(entry);
+    if (collapsedGroups.delete(key) || !rowNodes.has(entry.id)) {
+        $('objects-search').value = ''; renderList();
+    }
+    if (!$('objects-panel').hidden) rowNodes.get(entry.id)?.scrollIntoView({block: 'nearest'});
+}
+function paintEye(button, visible) {
+    button.replaceChildren();
+    const icon = svg('svg', {viewBox: '0 0 24 24', width: 20, height: 20, fill: 'none',
+        stroke: 'currentColor', 'stroke-width': 1.7, 'aria-hidden': 'true'}, button);
+    svg('path', {d: 'M2 12 Q12 1 22 12 Q12 23 2 12Z'}, icon);
+    svg('circle', {cx: 12, cy: 12, r: 3}, icon);
+    if (!visible) svg('path', {d: 'M3 3 L21 21', 'stroke-width': 2.5}, icon);
+}
+function visibilityButton(label, action) {
+    const button = document.createElement('button'); button.className = 'visibility-toggle';
+    button.setAttribute('aria-label', label); button.onclick = action;
+    return button;
+}
 function syncRows() {
+    for (const [key, {eye, label}] of groupNodes) {
+        const visible = !hiddenGroups.has(key);
+        paintEye(eye, visible);
+        eye.setAttribute('aria-pressed', String(visible));
+        eye.setAttribute('aria-label', `${visible ? 'Peida' : 'Näita'} grupp: ${label}`);
+    }
     for (const entry of entries) {
         const row = rowNodes.get(entry.id);
         if (!row) continue;
         const visible = entry.memberIds.some(id => nodes.get(id).g.style.display !== 'none');
         row.classList.toggle('is-selected', selected === entry.id);
         row.setAttribute('aria-pressed', String(selected === entry.id));
+        const eye = row.parentElement.querySelector('.visibility-toggle');
+        paintEye(eye, visible);
+        eye.setAttribute('aria-label', `${visible ? 'Peida' : 'Näita'} objekt: ${entry.name}`);
+        eye.setAttribute('aria-pressed', String(visible));
         row.querySelector('.row-state').textContent = [!visible ? 'peidetud' : '', entry.locked ? 'lukus' : '', entry.groupLocked ? 'grupilukk' : ''].filter(Boolean).join(' · ');
     }
 }
@@ -335,17 +385,36 @@ function syncRows() {
 function renderList() {
     const query = $('objects-search').value.trim().toLocaleLowerCase('et');
     const matches = entries.filter(o => [o.name, o.group, o.typeName, o.detail].join(' ').toLocaleLowerCase('et').includes(query));
-    $('objects-list').replaceChildren(); rowNodes.clear();
+    $('objects-list').replaceChildren(); rowNodes.clear(); groupNodes.clear();
     $('objects-count').textContent = `${matches.length} / ${entries.length}`;
     const groups = new Map();
     for (const entry of matches) {
-        const group = entry.group || 'Määramata';
+        const group = groupKey(entry);
         if (!groups.has(group)) groups.set(group, []);
         groups.get(group).push(entry);
     }
-    for (const [name, members] of [...groups].sort(([a], [b]) => a.localeCompare(b, 'et'))) {
+    for (const [name, members] of [...groups].sort(([a], [b]) => (a === 'plaanisepp_cables' ? 1 : b === 'plaanisepp_cables' ? -1 : a.localeCompare(b, 'et')))) {
         const section = document.createElement('section');
-        const title = document.createElement('h3'); title.textContent = `${name} (${members.length})`; section.append(title);
+        section.dataset.group = name;
+        const header = document.createElement('div'); header.className = 'group-header';
+        const title = document.createElement('button'); title.className = 'group-collapse';
+        const label = name === 'plaanisepp_cables' ? 'Kaablid' : name;
+        const body = document.createElement('div'); body.hidden = collapsedGroups.has(name);
+        const refresh = () => {
+            title.textContent = `${body.hidden ? '▸' : '▾'} ${label} (${members.length})`;
+            title.setAttribute('aria-expanded', String(!body.hidden));
+        };
+        title.onclick = () => {
+            body.hidden = !body.hidden;
+            body.hidden ? collapsedGroups.add(name) : collapsedGroups.delete(name); refresh();
+        };
+        refresh();
+        const eye = visibilityButton(`Peida grupp: ${label}`, () => {
+            hiddenGroups.has(name) ? hiddenGroups.delete(name) : hiddenGroups.add(name);
+            applyVisibility();
+        });
+        groupNodes.set(name, {eye, label});
+        header.append(title, eye); section.append(header, body);
         for (const entry of members) {
             const row = document.createElement('button'); row.className = 'object-row'; row.dataset.entryId = entry.id;
             const symbol = svg('svg', {viewBox: '0 0 16 16', class: 'legend-icon', 'aria-hidden': 'true'}, row);
@@ -367,7 +436,14 @@ function renderList() {
             const state = document.createElement('span'); state.className = 'row-state';
             text.append(name, detail, state); row.append(colors, text);
             row.onclick = () => go(entry);
-            rowNodes.set(entry.id, row); section.append(row);
+            const wrapper = document.createElement('div'); wrapper.className = 'object-list-row';
+            const eye = visibilityButton(`Peida objekt: ${entry.name}`, () => {
+                if (entry.memberIds.some(id => isVisible(id))) entry.memberIds.forEach(id => hiddenObjects.add(id));
+                else revealObject(entry);
+                applyVisibility();
+            });
+            wrapper.append(row, eye); body.append(wrapper);
+            rowNodes.set(entry.id, row);
         }
         $('objects-list').append(section);
     }
@@ -388,7 +464,7 @@ $('objects-search').addEventListener('input', renderList);
 $('objects-panel').addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); setPanel(false); }
     if (e.key === 'Tab' && mobile()) {
-        const controls = [...$('objects-panel').querySelectorAll('button, input')];
+        const controls = [...$('objects-panel').querySelectorAll('button, input')].filter(n => n.getClientRects().length);
         const first = controls[0], last = controls.at(-1);
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
@@ -449,4 +525,4 @@ function layout() {
     update();
 }
 window.addEventListener('resize', () => { layout(); fit(); });
-renderList(); layout(); fit();
+renderList(); applyVisibility(); layout(); fit();

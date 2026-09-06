@@ -15,6 +15,27 @@ class WebViewExporterTest {
     final EventPlan plan = new EventPlan("Õhtune üritus");
     WebViewMapper.WebPlan view() { return mapper.map(plan, WebViewMapper.Profile.ORGANIZER, 800, 600, true); }
 
+    @Test void exportsIndependentVisibilityAndParentDependencies() {
+        var tent = new Tent("tent", "Telk", new Position(0, 0));
+        tent.setHidden(true);
+        var source = new PowerSource("source", "Kilp", new Position(20, 20));
+        source.addOutlet(new PowerOutlet("out", ConnectorType.SCHUKO_230V, 3600));
+        var text = new TextObject("text", "Inventar", new Position(30, 30));
+        text.setSourceObjectId(tent.id()); text.setSourceType(TextObjectSourceType.INVENTORY);
+        plan.addObject(tent); plan.addObject(source); plan.addObject(text);
+        plan.connectToPower(source.id(), tent.id(), ConnectorType.SCHUKO_230V).orElseThrow();
+        var objects = mapper.map(plan, WebViewMapper.Profile.TECHNICIAN, 0, 0, false).objects();
+        var cable = objects.stream().filter(o -> o.get("type").equals("Kaablid")).findFirst().orElseThrow();
+        assertEquals(List.of("source", "tent"), cable.get("dependsOn"));
+        assertEquals(false, cable.get("hidden")); // A hidden parent must not become a permanent cable flag.
+        assertEquals(false, cable.get("visible"));
+        var annotation = objects.stream().filter(o -> o.get("id").equals("text")).findFirst().orElseThrow();
+        assertEquals(List.of("tent"), annotation.get("dependsOn"));
+        assertEquals(false, annotation.get("hidden"));
+        assertEquals(true, objects.stream().filter(o -> o.get("id").equals("tent")).findFirst().orElseThrow().get("hidden"));
+        assertTrue(view().objects().stream().noneMatch(o -> o.get("type").equals("Kaablid")));
+    }
+
     @Test void exportsVersionAndValidJsonForEmptyAndMaplessPlans() throws Exception {
         var json = new ObjectMapper().readTree(mapper.toJson(mapper.map(plan, WebViewMapper.Profile.ORGANIZER, 0, 0, false)));
         assertEquals(1, json.get("schemaVersion").asInt());

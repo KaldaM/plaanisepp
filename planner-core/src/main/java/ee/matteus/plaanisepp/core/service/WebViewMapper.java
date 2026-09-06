@@ -48,6 +48,8 @@ public final class WebViewMapper {
         v.put("x", o.position().x()); v.put("y", o.position().y());
         v.put("rotation", o.rotationDegrees()); v.put("opacity", o.opacity());
         v.put("group", o.groupName());
+        v.put("hidden", o.hidden());
+        v.put("groupHidden", plan.hiddenGroups().contains(o.groupName().isBlank() ? "Määramata" : o.groupName()));
         v.put("visible", !o.hidden() && !plan.hiddenGroups().contains(o.groupName().isBlank() ? "Määramata" : o.groupName()));
         v.put("shape", "circle"); v.put("width", 24); v.put("height", 24);
         v.put("color", "#2563eb"); v.put("type", "Objekt");
@@ -63,6 +65,7 @@ public final class WebViewMapper {
             case PowerSource s -> { v.put("type", "Elekter"); v.put("adaptive", true); v.put("width", s.sizePixels()); v.put("height", s.sizePixels()); v.put("color", s.colorHex()); v.put("capacityWatts", s.totalCapacityWatts()); }
             case MarkerObject m -> { v.put("type", "Märgid"); v.put("shape", "marker"); v.put("width", 28); v.put("height", 28); v.put("adaptive", true); v.put("symbol", m.markerType().name()); v.put("color", m.colorHex()); }
             case TextObject t -> {
+                plan.findObject(t.sourceObjectId()).ifPresent(source -> v.put("dependsOn", List.of(source.id())));
                 v.put("type", "Tekstid"); v.put("shape", "text"); v.put("adaptive", true);
                 v.put("fontSize", t.fontSize()); v.put("textOpacity", t.textOpacity()); v.put("color", t.colorHex());
                 if (t.showReferenceLine()) plan.findObject(t.sourceObjectId()).ifPresent(source ->
@@ -102,6 +105,9 @@ public final class WebViewMapper {
         v.put("x", path.getFirst().x()); v.put("y", path.getFirst().y());
         v.put("rotation", 0); v.put("group", ""); v.put("notes", c.cableNotes());
         v.put("opacity", plan.cableOpacity(c.id()));
+        v.put("hidden", plan.isCableHidden(c.id()) || !plan.showCables() || !plan.showCableType(c.connectorType()));
+        v.put("groupHidden", plan.hiddenGroups().contains("plaanisepp_cables"));
+        v.put("dependsOn", List.of(source.id(), consumer.id()));
         v.put("visible", plan.showCables() && plan.showCableType(c.connectorType()) && !plan.isCableHidden(c.id())
                 && !plan.hiddenGroups().contains("plaanisepp_cables") && visible(plan, source) && visible(plan, consumer));
         v.put("connector", c.connectorType().displayName());
