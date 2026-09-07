@@ -1,9 +1,9 @@
 # Plaanisepp: eesmärgid, areng ja hetkeseis
 
-- Dokumendi viimane sisuline uuendus: 6. september 2026
-- Avaldatud release on `v0.8.1`; see sisaldab visuaalse teema järelparandusi
-- Viimane dokumenteeritud koodimuudatus: `3cdeca1`
-- Projekti versioon: `0.8.1`
+- Dokumendi viimane sisuline uuendus: 7. september 2026
+- Avaldatav release on `v0.9.0`; see lisab staatilise read-only veebivaate
+- Viimane dokumenteeritud funktsioon: dünaamiline mõõtkava desktopis ja veebivaates
+- Projekti versioon: `0.9.0`
 
 ## 1. Dokumendi eesmärk
 
@@ -493,9 +493,9 @@ Need tähelepanekud sobivad bakalaureusetöös kasutajakeskse iteratiivse arendu
 
 ### 9.1 Vahetu jätkamiskoht
 
-**7. septembri 2026 jätkamiskoht:** staatilise veebivaate põhietapp on tööpuus valmis release'i-eelseks kontrolliks. Kolm ekspordiprofiili, self-contained HTML/ZIP, loogiliste objektide legend, otsing, nähtavus, mobiilne pan/pinch, nimesildid, mõõtkavariba, ekspordiaeg, eelvaade ning print/PDF on teostatud. Loataotluse profiil jätab peidetud ja sisemised andmed core'i teisenduses paketist välja. Täpne andmepiir ja kontrollimise juhis on failis `docs/VEEBIVAADE.md`.
+**7. septembri 2026 seis:** staatilise veebivaate põhietapp kuulub release'i `v0.9.0`. Kolm ekspordiprofiili, self-contained HTML/ZIP, loogiliste objektide legend, otsing, nähtavus, mobiilne pan/pinch, nimesildid, mõõtkavariba, ekspordiaeg, eelvaade ning print/PDF on teostatud. Loataotluse profiil jätab peidetud ja sisemised andmed core'i teisenduses paketist välja. Täpne andmepiir ja kontrollimise juhis on failis `docs/VEEBIVAADE.md`.
 
-Järgmiseks tuleb käivitada Java 25-ga `./gradlew clean test --no-daemon` ja `git diff --check`, eksportida värske suur pärisplaan kõigis kolmes profiilis ning läbida eelvaade, ZIP-i salvestamine, telefoni avamine ja PDF. Lisaks jäävad tavapärased Windowsi/HiDPI ning desktopi korraldaja-/tehnikavoo regressioonid. `.pplan` vormingut ei muudetud ja rakenduse versioon on endiselt 0.8.1.
+Release'i eel läbisid Java 25 `clean test`, brauseri regressioonitest, genereeritud PDF-i visuaalne kontroll ja `git diff --check`. Lisaks kontrolliti kasutaja pärisplaanist tehtud eksporti. Tavapärased Windowsi/HiDPI ning füüsilise telefoni regressioonid jäävad release'i järel korratavaks. `.pplan` vormingut ei muudetud ja rakenduse versioon on 0.9.0.
 
 `v0.8.0` seisus on kasutusel `.pplan` versioon 28; kõigi varasemate toetatud vormingute lugemine säilib. Lisaks Windowsi ja Fedora pakenditele, kaardipõhisele sündmuseplaneerimisele, elektri- ja kaablivõrgule, inventari kokkuvõttele ning korraldajavaatele on täiendatud aedade järjestikust loomist, objektide loendi kihistusrežiimi ja kaablite käsitlemist iseseisvalt valitavate kihtidena. Kaableid saab otsida, kihistada, peita, lukustada ja mitmikvalikuna muuta ilma ühendatud telki valimata. Rakenduse nimi on **Plaanisepp** ning ajaloolised ühilduvusidentifikaatorid säilivad. v0.8.0 lisab rakendusele ühtse visuaalse teema, tumeda režiimi, kompaktsema külgpaneeli, kontekstitundlikud tööriistariba toimingud, selgema legendi ja viimase salvestuse oleku. Täpsem tööjärjekord ja vastuvõtukriteeriumid on failis `docs/ARENDUSPLAAN.md`.
 
@@ -551,7 +551,7 @@ Veebivaate „Objektid” paneel on arvutis vasakul ja telefonis täisekraanil. 
 - Windowsi kohalik arenduspaigaldaja ei ole digitaalselt allkirjastatud ning võib seetõttu avalikul levitamisel kuvada SmartScreeni hoiatuse.
 - Kõiki platvormipõhiseid failidialooge ja eksportide äärejuhte ei ole Linuxis ega Windowsis veel süstemaatiliselt kontrollitud.
 - Tartu kaardiandmete import sõltub võrguühendusest ja GIS-teenuse kättesaadavusest; imporditud püsivoolukilbi lisafailid jäävad praegu välisteks linkideks.
-- Rakendusel on release'i-eelses kontrollis staatiline read-only veebivaade (vt [VEEBIVAADE.md](VEEBIVAADE.md)): core'i kolme profiiliga JSON, ZIP/self-contained HTML, ekspordieelvaade, loogiliste objektide legend, otsing, individuaalne ja grupipõhine nähtavus, pan/pinch, kihid, desktopi nimesildiankrud, mõõtkavariba, ekspordiaeg, algvaate taastamine ning print/PDF. Tehnikaprofiil sisaldab kaableid; korraldaja- ja loataotluse profiilide tundlikud väljad eemaldatakse enne serialiseerimist. Kontod, õigused, Drive ja keskne andmehoidla puuduvad. Füüsiliste telefonide avamisvoog, suurte plaanide jõudlus ning Windowsi/HiDPI kontroll on veel vajalikud.
+- Release `v0.9.0` sisaldab staatilist read-only veebivaadet (vt [VEEBIVAADE.md](VEEBIVAADE.md)): core'i kolme profiiliga JSON, ZIP/self-contained HTML, ekspordieelvaade, loogiliste objektide legend, otsing, individuaalne ja grupipõhine nähtavus, pan/pinch, kihid, desktopi nimesildiankrud, mõõtkavariba, ekspordiaeg, algvaate taastamine ning print/PDF. Tehnikaprofiil sisaldab kaableid; korraldaja- ja loataotluse profiilide tundlikud väljad eemaldatakse enne serialiseerimist. Kontod, õigused, Drive ja keskne andmehoidla puuduvad. Füüsiliste telefonide avamisvoog, suurte plaanide jõudlus ning Windowsi/HiDPI kontroll jäävad platvormiregressiooniks.
 - Aiavahend toetab sirgeid jäiku ridu ja nende jagatud ühenduspunktidega võrke. Eraldi aiasegmentide identiteet ning automaatne vabakujulise kõvera aedadeks jaotamine ei ole praegu rakendatud ega ole põhivoo prioriteet.
 
 ## 11. Soovituslik tööjärjekord

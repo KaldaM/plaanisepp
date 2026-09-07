@@ -1,9 +1,9 @@
 # Rakenduse edasine arendusplaan
 
 - Viimati üle vaadatud: 7. september 2026
-- Avaldatud release on `v0.8.1`; see sisaldab v0.8.0 järelparandusi kuni commit'ini `3cdeca1`
+- Avaldatav release on `v0.9.0`; selle põhifunktsioon on staatiline read-only veebivaade
 
-## Staatiline veebivaade — release'i-eelne seis 7. september 2026
+## Staatiline veebivaade — v0.9.0 seis 7. september 2026
 
 Tööpuus on Drive'ist sõltumatu staatiline veebivaade: **Fail → Ekspordi veebivaade…**, profiilipõhine core'i JSON (`schemaVersion` 1), ZIP ja iseseisev HTML. Veebis töötavad kaart, objektide info, legendiotsing, objektide/gruppide/kihtide nähtavus, mobiilne pan/pinch, desktopi nimesildiankrud, mõõtkavariba, algvaate taastamine ning printimine/PDF. Tehnika-, korraldaja- ja loataotluse profiilide andmepiir rakendatakse enne serialiseerimist. Kasutus, andmepiir ja kontrollid on failis [VEEBIVAADE.md](VEEBIVAADE.md).
 
@@ -11,7 +11,7 @@ Kasutaja kontrolli järel parandati ekspordi lõppdialoogi teksti murdmine ja ZI
 
 Järgmise paranduse käigus lisati avatav „Objektid” paneel: arvutis vasakul, telefonis täisekraanil; loendis on desktopiga samad tüübiikoonid, värvid, grupid ja mõõdu-/koguseinfo ning objekti juurde liikumine. Ühendatud aiaosad moodustavad ühise valiku ja otsingutulemuse. Suumist sõltuvate objektide valikujoon säilitab ekraanil ühtlase välisserva. Kontrolliti ka kasutaja `kahekymneteine` ekspordi koopiat: Toiduala 5 osa ja aiaringi 16 osa on kumbki üks objekt.
 
-Release'i eel jäävad käsitsi kontrollida värske pärisplaani täielik eelvaate- ja salvestusvoog, avamine füüsilisel Androidi/iOS-i seadmel, suurte kaartide jõudlus ning Windowsi/HiDPI kuva. Avaldatud versioon on endiselt `v0.8.1`; järgmise release'i versioon valitakse alles pärast nende kontrollide läbimist.
+Release'i eel kontrolliti kasutaja pärisplaani põhjal genereeritud veebivaadet, eraldi kontrollplaani kolme profiili, mobiilset paigutust ja PDF-i. Füüsilise Androidi/iOS-i seadme, suurte kaartide jõudluse ning Windowsi/HiDPI kuva kontroll jätkub release'i järel platvormiregressioonina.
 
 ## Eesmärk
 
@@ -58,7 +58,7 @@ Külgpaneeli jaotise saab selle paremklõpsumenüüst peita ning menüüst „Va
 
 Mitmikvaliku korral rakenduvad „Valitud objekt” jaotise läbipaistvus ja värv kõigile valitud objektidele. Kui valitud on ainult elektrikilbid, saab ka nende suurust korraga muuta. Ainult ühele objektile rakenduvad väljad, näiteks nimi, märkmed, mõõdud, pööre, inventar ja vooluühenduse seaded, on mitmikvaliku ajal lukustatud; grupp, lukustus ja nimesildi nähtavus jäävad ühismuudatustena kasutatavaks.
 
-**Release:** avaldatud versioon on `v0.8.1`. Staatiline veebivaade ja selle desktopi ekspordivoog on järgmise release'i kandidaat pärast allpool kirjeldatud käsitsi regressioonikontrolle.
+**Release:** `v0.9.0` sisaldab staatilist veebivaadet ja selle desktopi ekspordivoogu.
 
 Uue plaani ja „Plaani andmed” dialoogi põhivaates kuvatakse ainult plaani nimi, festival/sündmus ja kaardi valik. Mõõtkava ning objekti- ja kaablisiltide suurused asuvad vaikimisi suletud „Täpsemad seaded” jaotises, et korraldaja ei peaks plaani alustamisel tegema tarbetuid tehnilisi valikuid.
 

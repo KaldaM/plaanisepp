@@ -1,4 +1,4 @@
-# Staatiline veebivaade — release'i-eelne juhend
+# Staatiline veebivaade — v0.9.0 juhend
 
 Desktopis vali **Fail → Ekspordi veebivaade…**, vali korraldaja-, tehnika- või loataotluse profiil ja salvesta ZIP. Vaikenimi on `veebivaade-Plaani_nimi.zip`. Paki see lahti ning ava `index.html` brauseris. Sama HTML on jagatav ka üksinda: kaart, andmed, stiilid ja JavaScript on sellesse kaasatud. Internetti ega serverit ei kasutata.
 
