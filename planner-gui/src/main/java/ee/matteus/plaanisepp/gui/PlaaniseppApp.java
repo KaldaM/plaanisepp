@@ -240,6 +240,9 @@ public class PlaaniseppApp extends Application {
     private ScrollPane mapScrollPane;
     private Scale mapScale;
     private ImageView mapImageView;
+    private VBox mapScaleBar;
+    private Region mapScaleLine;
+    private Label mapScaleLabel;
     private ToggleButton defaultMapButton;
     private ToggleButton orthophotoMapButton;
     private double zoomLevel = 1.0;
@@ -2165,10 +2168,13 @@ public class PlaaniseppApp extends Application {
         });
 
         HBox baseMapSwitcher = createBaseMapSwitcher();
-        StackPane mapView = new StackPane(mapScrollPane, baseMapSwitcher);
+        mapScaleBar = createMapScaleBar();
+        StackPane mapView = new StackPane(mapScrollPane, baseMapSwitcher, mapScaleBar);
         StackPane.setAlignment(mapScrollPane, Pos.CENTER);
         StackPane.setAlignment(baseMapSwitcher, Pos.TOP_RIGHT);
         StackPane.setMargin(baseMapSwitcher, new Insets(12));
+        StackPane.setAlignment(mapScaleBar, Pos.BOTTOM_RIGHT);
+        StackPane.setMargin(mapScaleBar, new Insets(12));
 
         sidebar = new VBox(10);
         sidebar.getStyleClass().add("sidebar");
@@ -2315,6 +2321,31 @@ public class PlaaniseppApp extends Application {
         UiTheme.install(switcher);
         refreshBaseMapSwitcher();
         return switcher;
+    }
+
+    private VBox createMapScaleBar() {
+        mapScaleLine = new Region();
+        mapScaleLine.getStyleClass().add("map-scale-line");
+        mapScaleLabel = new Label();
+        VBox scaleBar = new VBox(2, mapScaleLine, mapScaleLabel);
+        scaleBar.setAlignment(Pos.CENTER);
+        scaleBar.setMouseTransparent(true);
+        scaleBar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        scaleBar.getStyleClass().add("map-scale-bar");
+        UiTheme.install(scaleBar);
+        updateMapScaleBar();
+        return scaleBar;
+    }
+
+    private void updateMapScaleBar() {
+        if (mapScaleLine == null || mapScaleLabel == null || plan == null) {
+            return;
+        }
+        var scaleBar = MapScaleBarCalculator.calculate(plan.pixelsPerMeter(), zoomLevel, 110);
+        mapScaleLine.setPrefWidth(scaleBar.widthPixels());
+        mapScaleLine.setMinWidth(scaleBar.widthPixels());
+        mapScaleLine.setMaxWidth(scaleBar.widthPixels());
+        mapScaleLabel.setText(scaleBar.label());
     }
 
     private void applyDownloadedBaseMap(BaseMapDownload download) {
@@ -4557,6 +4588,7 @@ public class PlaaniseppApp extends Application {
             mapScale.setY(this.zoomLevel);
         }
         updateZoomContentSize();
+        updateMapScaleBar();
     }
 
     private double fitMapZoomLevel() {

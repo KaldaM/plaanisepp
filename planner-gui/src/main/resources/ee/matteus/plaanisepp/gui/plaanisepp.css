@@ -51,6 +51,9 @@
 .workspace-frame > .split-pane-divider { -fx-background-color: -ui-border; -fx-background-insets: 0; }
 .map-workspace > .viewport { -fx-background-color: #eef1ec; }
 .map-workspace.dark-mode > .viewport { -fx-background-color: -ui-panel; }
+.map-scale-bar { -fx-background-color: rgba(255, 255, 255, 0.94); -fx-background-radius: 4; -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.22), 4, 0, 0, 1); -fx-padding: 5 7 4 7; }
+.map-scale-bar .label { -fx-text-fill: #17263c; -fx-font-size: 11px; }
+.map-scale-line { -fx-min-height: 7; -fx-pref-height: 7; -fx-max-height: 7; -fx-border-color: #17263c; -fx-border-width: 0 2 2 2; }
 .ui-surface .combo-box .list-cell { -fx-background-color: transparent; }
 .ui-surface .titled-pane > .title > .arrow-button > .arrow { -fx-background-color: -ui-muted; }
 .ui-surface .scroll-bar { -fx-background-color: -ui-panel; }
