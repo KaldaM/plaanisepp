@@ -2,6 +2,7 @@
 
 - Viimati üle vaadatud: 7. september 2026
 - Avaldatav release on `v0.9.0`; selle põhifunktsioon on staatiline read-only veebivaade
+- Pilve ja festivaliportaali järgmiste etappide teostusplaan: [PILV_JA_VEEB.md](PILV_JA_VEEB.md)
 
 ## Staatiline veebivaade — v0.9.0 seis 7. september 2026
 
@@ -946,121 +947,15 @@ Valitud objektid on külgpaneelis tugevamalt eristatavad, kaardil ümbritseb mit
 
 ## 22. Google Drive’i põhine pilveplaanide kasutamine
 
-### Eesmärk ja arhitektuur
+7. septembri 2026 ülevaatuse järel on pilve ja veebis avaldamise teostuse alus [PILV_JA_VEEB.md](PILV_JA_VEEB.md). See asendab siinse varasema detailkava.
 
-Tartu Tudengipäevade tiim kasutab juba failide jaoks ühist Google Drive’i kausta. Plaanisepp peab saama selle olemasoleva süsteemiga otse ühenduda, et kasutaja ei peaks `.pplan` faile käsitsi alla laadima, muutmise järel tagasi üles laadima, Google Drive Desktopi kasutama ega kohalikke Drive’i kaustateid teadma. Koosolekul peab kasutaja saama Plaanisepas näha talle lubatud ajakohaseid plaane.
-
-Eelistatud lahendus on **Google OAuth + Google Drive API + olemasolev jagatud Drive’i kaust või Google Workspace Shared Drive**. Google Drive on ainult storage backend; `.pplan` jääb Plaanisepa täielikuks failivorminguks ning pilvetugi ei muuda selle formaati. Lahendus peab töötama Windowsis, macOS-is ja Linuxis ning hoidma püsikulu väikesena.
-
-Esimeses etapis ei ole vaja oma backend-serverit, eraldi andmebaasi, Firebase’i, Supabase’i, oma kasutajakontosid ega reaalajas Google Docsi laadset ühismuutmist. Drive’i ligipääsuõigused jäävad esialgu Google’i hallata.
-
-### Kasutajakogemus
-
-Plaanide avavaates on vähemalt:
-
-- „Uus plaan”;
-- „Ava kohalik fail”;
-- „Tudengipäevade pilveplaanid”.
-
-Esimesel kasutamisel näidatakse tegevust „Ühenda Google kontoga”. OAuth peab avanema süsteemi veebibrauseris, mitte rakenduse enda manustatud veebivaates. Pärast ühendamist kuvatakse Drive’is olevad `.pplan` failid otse Plaaniseppas ning võimaluse korral grupeeritakse need festivali või Drive’i alamkaustade järgi.
-
-Pilveplaani real kuvatakse vähemalt nimi, viimase muutmise aeg ja sünkroonimisolek. Võimaluse korral näidatakse ka viimast muutjat. Kasutaja peab saama siduda või vahetada kasutatavat Drive’i kausta; rakendus ei tohi eeldada kindlat kohalikku kataloogiteed.
-
-### Avamine, cache ja salvestamine
-
-Drive’ist avamisel küsitakse Drive’ist uusim fail, laaditakse see lokaalsesse ajutisse või cache-asukohta ning avatakse sama olemasoleva `.pplan` lugemisloogikaga nagu kohalik fail. Avatud pilveplaan säilitab sessioonis vähemalt:
-
-- Drive’i `fileId`;
-- vajaliku versiooni- või muu metaandme;
-- viimase teadaoleva muutmisaja;
-- lokaalse cache’i asukoha.
-
-Drive’ist avatud plaani puhul salvestab `Ctrl + S` muudatused tagasi samasse Drive’i faili. Kasutaja ei pea valima uut failinime ega kausta. Kohalik ja pilvesalvestus kasutavad sama olemasolevat `.pplan` serialiseerimise loogikat; pilv on teine storage backend, mitte paralleelne failiformaat.
-
-Lokaalses cache’is hoitakse viimast sünkroonitud versiooni. Interneti puudumisel peab kasutaja saama seda vähemalt vaadata. Rakendus näitab selgelt offline-olekut, viimast sünkroonimisaega ja hoiatust, et nähtav versioon ei pruugi olla kõige uuem. Esimeses versioonis võib offline-cache olla read-only.
-
-### Konfliktikaitse ja õigused
-
-Esimeses versioonis ei tehta reaalajas ühismuutmist. Enne pilvesalvestust kontrollitakse Drive’i hetkeseisu. Kui fail on pärast avamist muutunud, peatatakse salvestamine ning vaikne overwrite ei ole lubatud. Kasutajale pakutakse vähemalt:
-
-- „Ava Drive’i uusim versioon”;
-- „Salvesta minu versioon koopiana”;
-- „Loobu”.
-
-Esialgu kasutatakse Google Drive’i olemasolevaid õigusi: Plaanisepp ei halda rolle ega kasutajakontosid ning kasutajale ilma Drive’i ligipääsuta faili ei näidata. Lahendus peab toetama nii tavalist jagatud kausta kui ka Workspace Shared Drive’i. Veebivaate hilisem piiratud ligipääs peab jääma arhitektuuris võimalikuks, kuid see ei ole esimese Drive-etapi eeldus.
-
-### Tehniline struktuur
-
-Drive’i loogikat ei seota otse JavaFX controller’itesse. Olemasolevat `planner-core` / `planner-gui` jaotust kasutatakse näiteks järgmiselt:
-
-```text
-planner-core
-  storage/
-    PlanStorage
-    PlanReference
-    LoadedPlan
-    CloudPlanMetadata
-
-planner-gui
-  cloud/
-    GoogleDriveAuthService
-    GoogleDrivePlanStorage
-    GoogleDriveFolderService
-    CloudCacheService
-```
-
-Võimalik üldine liides on:
-
-```java
-public interface PlanStorage {
-    List<PlanReference> listPlans();
-    LoadedPlan load(PlanReference plan);
-    SaveResult save(PlanReference plan, EventPlan data);
-}
-```
-
-Teostused on `LocalPlanStorage` ja `GoogleDrivePlanStorage`; täpsed nimed kohandatakse olemasoleva koodiga. `planner-core` peab jääma teadlikuks plaani laadimise ja salvestamise tulemusest, mitte JavaFX-i autentimise või dialoogide detailidest.
-
-### Teostusetapid
-
-#### Etapp 1 — pilvest avamine
-
-- OAuth ja turvaline kontoühendus;
-- Drive’i kausta või Shared Drive’i sidumine ning kausta ID lokaalne säilitamine;
-- `.pplan` failide nimekirja kuvamine ja festivalikaustade lugemine;
-- pilvefaili allalaadimine ja olemasoleva lugemisloogikaga avamine;
-- viimase muutmisaja kuvamine;
-- võrgu-, õiguste- ja autentimisvigade arusaadav käsitlemine.
-
-Selle järel saab koosolekul Plaanisepast otse avada viimase Drive’is oleva kasutajale lubatud plaani.
-
-#### Etapp 2 — pilve salvestamine
-
-- `Ctrl + S` samasse Drive’i faili;
-- `fileId` ja viimase serveriversiooni säilitamine;
-- versioonikontroll ja konfliktikaitse;
-- sünkroonimisoleku kuvamine;
-- koopia salvestamise võimalus konflikti korral.
-
-Selle järel ei ole tavakasutuses enam vaja `.pplan` faile käsitsi Drive’i üles laadida.
-
-#### Etapp 3 — kasutusmugavus ja offline
-
-- festivalide järgi grupeerimine;
-- viimase muutja kuvamine võimaluse korral;
-- offline-cache ja viimase sünkroonitud versiooni avamine;
-- konto või Drive’i kausta vahetamine;
-- selged pilveoleku ikoonid ja sünkroonimisteated.
-
-### Vastuvõtukriteeriumid
-
-- desktop-kasutaja saab avada uusima talle lubatud Drive’i `.pplan` faili ilma käsitsi failihalduseta;
-- Drive’ist avatud plaani `Ctrl + S` salvestab tagasi samasse faili;
-- pärast teise kasutaja muudatust ei kirjutata faili vaikse konfliktiga üle;
-- konflikt pakub uusima versiooni avamist, koopia salvestamist ja loobumist;
-- internetita on vähemalt viimase sünkroonitud versiooni vaatamine võimalik ning olek on kasutajale selge;
-- kohalikud `.pplan` failid ja olemasolev serialiseerimine töötavad edasi;
-- Drive’i ligipääs tuleb Google’i olemasolevatest õigustest ning toetatud on ka Shared Drive.
+- Google’i sisselogimine ja valitav juurkaust; arendus algab isiklikust testkaustast.
+- Festivalid on kaustapõhiselt grupeeritud juba esimeses etapis.
+- Imporditud plaan on püsiv lokaalne töökoopia: internetita avamine, muutmine ja salvestamine ei aegu.
+- `Ctrl + S` salvestab kettale; „Saada pilve” kontrollib konflikte ja saadab salvestatud hetktõmmise.
+- Uus plaan võib jääda lokaalseks või olla kohe pilvega seotud; kohalik kasutus ei nõua kontot.
+- OAuth scope’i tegelik kaustatugi ning atomaarse konfliktikaitse võimalus tõestatakse enne lõpliku adapteri ehitamist.
+- Failivorming ja olemasolev `PlanFileService` säilivad; tokenid ja pilveseosed ei kuulu `.pplan` faili.
 
 ## 23. Telefonidele ja tahvlitele mõeldud read-only veebivaade
 
@@ -1163,7 +1058,7 @@ Teisendus on **`EventPlan → web view JSON`**. Veebikliendile ei dubleerita kog
 
 ### Staatiline veeb ja PWA
 
-Esimene versioon võib olla täiesti staatiline: Plaanisepp ekspordib HTML-i, JavaScripti, JSON-i, kaardipildi ja vajalikud asset’id. Neid saab hostida GitHub Pagesis, Cloudflare Pagesis või muus odavas staatilise veebi teenuses. Tudengipäevade kasutusmahu puhul peab hostingukulu olema null või väga väike ning oma backend-server ei ole esialgu vajalik.
+Olemasolev eksport on täiesti staatiline ja avalikku paketti saab serveerida staatilisest veebimajutusest. Parooliga või Google’i õigustega kaitstud portaali jaoks lisandub serveripoolne ligipääsukontroll; soovitatud väikese kuluga lahendus on kirjeldatud [PILV_JA_VEEB.md](PILV_JA_VEEB.md).
 
 Hilisemas etapis võib veebivaade olla Progressive Web App (PWA), mis võimaldab lisada ikooni telefoni avaekraanile, avada vaate peaaegu nagu tavalise rakenduse ning cache’ida viimati kasutatud plaane kehva interneti jaoks. PWA on eelistatud suund eraldi Androidi ja iOS-i native-rakenduste asemel.
 
@@ -1182,7 +1077,7 @@ Plaanisepp sisaldab tegevust „Ekspordi veebivaade”, mis ekspordib ühe plaan
 
 #### Etapp 3 — veebiversiooni avaldamine
 
-Pärast desktopis salvestamist või eraldi „Avalda veebivaade” tegevust genereeritakse ja avaldatakse uus veebiversioon. Kasutajale kuvatakse näiteks „Drive’i salvestatud” ja „Veebivaade uuendatud” ning veebis on näha viimase avaldamise aeg. Avaldamise viis peab jääma väikese püsikuluga ja ei tohi muuta veebivaadet kirjutatavaks.
+Eraldi „Avalda veebivaade” tegevus koos profiili, ligipääsu ja eelvaatega genereerib ning avaldab uue veebiversiooni; tavaline salvestamine seda ei tee. Kasutajale kuvatakse näiteks „Drive’i salvestatud” ja „Veebivaade uuendatud” ning veebis on näha viimase avaldamise aeg. Avaldamise viis peab jääma väikese püsikuluga ja ei tohi muuta veebivaadet kirjutatavaks.
 
 #### Etapp 4 — PWA ja offline
 
@@ -1205,67 +1100,13 @@ Pärast desktopis salvestamist või eraldi „Avalda veebivaade” tegevust gene
 
 ## 24. Google Drive’i ja veebivaate ühine töövoog
 
-Need ei ole kaks täiesti eraldiseisvat projekti. Google Drive lahendab desktop-kasutajate ühise `.pplan`-failihalduse ning veebivaade lahendab ürituse ajal telefoni või tahvli kaudu kiire vaatamise. Nad võivad kasutada eri formaate: Drive’is on täielik `.pplan`, veebis lihtsustatud `plan.json` koos kaardi ja asset’idega.
+Täielik arhitektuur, põhjendused, hinnastuse allikad, kontrollid ning Soli/Terra tööülesanded on [PILV_JA_VEEB.md](PILV_JA_VEEB.md).
 
-```text
-                         Plaanisepp
-                      Java desktop app
-                      Windows / macOS / Linux
-                              |
-                 +------------+------------+
-                 |                         |
-            Google Drive              Web export
-               .pplan                       |
-                 |                    telefon / tahvel
-        teised desktop-kasutajad
-```
+1. Desktop salvestab kohaliku `.pplan` töökoopia.
+2. Kasutaja saadab soovi korral muudatused Drive’i, lahendades võimalikud konfliktid.
+3. „Avalda veebivaade…” loob eraldi kontrollitud hetktõmmise valitud profiili ja ligipääsuga.
+4. Veebi festivaliportaal loetleb külastajale lubatud avaldamised ning avab sama read-only kaardivaate arvutis, telefonis ja tahvlis.
 
-Võimalik lõplik töövoog on:
+Soovitus on Drive muudetavate failide jaoks ning Cloudflare Worker + privaatne R2 + D1 portaali jaoks. Esimene veebietapp sisaldab parooliga festivali ja eraldi avalikku loataotluse vaadet; Google Drive’i õiguste alusel veebile lubamine järgneb oma OAuth/õiguste kontrolliga. Avaldamine ei ole automaatne salvestamise kõrvalmõju.
 
-1. korraldaja muudab desktop-Plaaniseppas plaani;
-2. `Ctrl + S` salvestab `.pplan` faili Google Drive’i;
-3. „Avalda veebivaade” või hilisem automaatne avaldamine genereerib uue ekspordi;
-4. telefonikasutaja avab Plaanisepa veebivaate;
-5. veebis kuvatakse viimati avaldatud plaan;
-6. telefonist ei saa plaani muuta.
-
-Soovituslik prioriteet on:
-
-1. staatiline read-only veebiekspordi prototüüp;
-2. Google Drive’ist pilveplaanide avamine;
-3. Google Drive’i salvestamine ja konfliktikaitse;
-4. veebivaate mobiili-UX;
-5. automaatne veebiversiooni avaldamine;
-6. offline-cache ja PWA;
-7. alles vajaduse tekkimisel keerukamad õigused või collaborative editing.
-
-Staatiline veebivaate prototüüp annab tõenäoliselt kiiremini väärtust kui kogu Drive’i sünkroonimine, sest lahendab kohe üritusel telefoni kaudu plaanide vaatamise probleemi. Samal ajal peab andmemudel algusest peale toetama hilisemat Drive’ist laaditud plaani avaldamist.
-
-### Üldised põhimõtted
-
-- desktop Plaanisepp jääb peamiseks muutmise tööriistaks;
-- telefonist ei pea esialgu saama midagi muuta;
-- `.pplan` jääb peamiseks täielikuks andmeformaadiks;
-- veebivaade kasutab lihtsustatud read-only andmemudelit;
-- pilvetugi ei tohi rikkuda kohalike `.pplan` failide töövoogu;
-- kõik desktopi lahendused peavad töötama Windowsis, macOS-is ja Linuxis;
-- veebivaade peab töötama vähemalt Androidi ja iOS-i kaasaegsetes brauserites;
-- eraldi tasulist backend-serverit ja püsikulu välditakse seni, kuni päriskasutus seda nõuab;
-- reaalajas ühismuutmist ei tehta enne tegeliku vajaduse tekkimist;
-- pilvesalvestuse, `.pplan` serialiseerimise ja veebiekspordi vastutused on koodis selgelt eraldatud.
-
-### Kogu seotud töövoo vastuvõtukriteeriumid
-
-Pikema arendusetapi lõppeesmärk on täidetud, kui:
-
-1. desktop-kasutaja saab Plaanisepast avada uusima talle lubatud Drive’i plaani;
-2. desktop-kasutaja saab salvestada muudatused tagasi Drive’i;
-3. teise kasutaja muudatusi ei kirjutata vaikse konfliktiga üle;
-4. kohalikud `.pplan` failid töötavad edasi;
-5. telefonikasutaja saab veebilingilt avada festivali plaani;
-6. telefonis saab kaarti suumida ja liigutada ning objekti otsida;
-7. objekti puudutades näeb kasutaja olulist infot;
-8. kihte ja korraldaja-/tehnikavaadet saab kasutada ilma algplaani muutmata;
-9. veebivaate uuendamine ei nõua `.pplan` faili käsitsi veebiserverisse kopeerimist;
-10. vähemalt viimast avaldatud plaani saab tulevikus PWA/cache’i abil vaadata ka halva interneti korral;
-11. tavakasutuse jaoks ei ole vaja eraldi tasulist backend-serverit.
+Järjekord: tehnilised tõestuskatsed → Drive’ist import ja püsiv offline-töökoopia → konfliktikindel pilve saatmine → kaitstud festivaliportaal → desktopist privaatne/avalik avaldamine → seadme- ja õigustestid. Staatiline eksport on juba olemas. PWA ja reaalajas ühismuutmine ei kuulu esimesse pilveetappi.

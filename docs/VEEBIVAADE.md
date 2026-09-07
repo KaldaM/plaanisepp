@@ -1,5 +1,7 @@
 # Staatiline veebivaade — v0.9.0 juhend
 
+Drive’i ühenduse, püsivate töökoopiate ja kaitstud/avalike festivali veebilehtede tulevane teostus on kirjeldatud [PILV_JA_VEEB.md](PILV_JA_VEEB.md). Need pilvefunktsioonid ei ole veel rakendatud.
+
 Desktopis vali **Fail → Ekspordi veebivaade…**, vali korraldaja-, tehnika- või loataotluse profiil ja salvesta ZIP. Vaikenimi on `veebivaade-Plaani_nimi.zip`. Paki see lahti ning ava `index.html` brauseris. Sama HTML on jagatav ka üksinda: kaart, andmed, stiilid ja JavaScript on sellesse kaasatud. Internetti ega serverit ei kasutata.
 
 Telefonis peab faili avama JavaScripti toetavas veebibrauseris. Telefoni failihalduri HTML-eelvaade (eriti iOS Quick Look) ei pruugi seda käivitada. Alternatiiv on panna lahtipakitud failid tavalisele staatilisele veebimajutusele; rakenduse backendit pole vaja. ZIP ise pole veebileht. Füüsiliste Androidi/iOS-i seadmete failide avamise töövoog vajab veel kontrolli.
