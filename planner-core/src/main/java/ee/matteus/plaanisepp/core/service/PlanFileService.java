@@ -419,20 +419,19 @@ public class PlanFileService {
                         sourceId, consumerId, connectorType, outletId, cableNotes, cableLengthNotes, connectionId)
                 : plan.addAlternativePowerConnection(
                         sourceId, consumerId, connectorType, outletId, cableNotes, cableLengthNotes, connectionId);
-        loadedConnection.ifPresent(connection -> plan.updateCableRoutePointsForConnection(
-                connection.id(), readPoints(properties, prefix + "routePoints.count", prefix + "routePoint.")));
-        loadedConnection.ifPresent(connection -> plan.setShowCableLabel(
-                connection.id(), booleanValue(properties, prefix + "showCableLabel", true)));
-        loadedConnection.ifPresent(connection -> plan.setCableHidden(
-                connection.id(), booleanValue(properties, prefix + "hidden", false)));
-        loadedConnection.ifPresent(connection -> plan.setCableLocked(
-                connection.id(), booleanValue(properties, prefix + "locked", false)));
-        loadedConnection.ifPresent(connection -> plan.setCableOpacity(
-                connection.id(), doubleValue(properties, prefix + "opacity", 1.0)));
-        if (loadedConnection.isPresent()
-                && Boolean.parseBoolean(properties.getProperty(prefix + "customCableLabelPosition", "false"))) {
+        if (loadedConnection.isEmpty()) {
+            return;
+        }
+        String loadedConnectionId = loadedConnection.orElseThrow().id();
+        plan.updateCableRoutePointsForConnection(
+                loadedConnectionId, readPoints(properties, prefix + "routePoints.count", prefix + "routePoint."));
+        plan.setShowCableLabel(loadedConnectionId, booleanValue(properties, prefix + "showCableLabel", true));
+        plan.setCableHidden(loadedConnectionId, booleanValue(properties, prefix + "hidden", false));
+        plan.setCableLocked(loadedConnectionId, booleanValue(properties, prefix + "locked", false));
+        plan.setCableOpacity(loadedConnectionId, doubleValue(properties, prefix + "opacity", 1.0));
+        if (booleanValue(properties, prefix + "customCableLabelPosition", false)) {
             plan.updateCableLabelOffsetForConnection(
-                    loadedConnection.orElseThrow().id(),
+                    loadedConnectionId,
                     new Position(
                             doubleValue(properties, prefix + "cableLabelOffsetX", 0),
                             doubleValue(properties, prefix + "cableLabelOffsetY", 0)

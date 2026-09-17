@@ -947,6 +947,26 @@ class PlanFileServiceTest {
     }
 
     @Test
+    void skipsCableSettingsWhenConnectionEndpointsAreMissing() {
+        Properties properties = new Properties();
+        properties.setProperty("connections.count", "2");
+        for (int index = 0; index < 2; index++) {
+            String prefix = "connection." + index + ".";
+            properties.setProperty(prefix + "sourceId", "missing-source");
+            properties.setProperty(prefix + "consumerId", "missing-consumer");
+            properties.setProperty(prefix + "defaultForConsumer", Boolean.toString(index == 0));
+            properties.setProperty(prefix + "routePoints.count", "invalid");
+            properties.setProperty(prefix + "opacity", "invalid");
+            properties.setProperty(prefix + "customCableLabelPosition", "true");
+            properties.setProperty(prefix + "cableLabelOffsetX", "invalid");
+        }
+
+        EventPlan loadedPlan = service.readPlan(properties);
+
+        assertTrue(loadedPlan.powerConnections().isEmpty());
+    }
+
+    @Test
     void savesAndLoadsMultiplePowerConnectionsAndEquipmentAssignment() throws IOException {
         EventPlan plan = new EventPlan("Test");
         PowerSource firstSource = new PowerSource("source-1", "Esimene kapp", new Position(0, 0));
@@ -976,6 +996,7 @@ class PlanFileServiceTest {
         plan.setShowCableLabel(alternativeConnection.id(), false);
         plan.setCableHidden(alternativeConnection.id(), true);
         plan.setCableLocked(alternativeConnection.id(), true);
+        plan.setCableOpacity(alternativeConnection.id(), 0.4);
         plan.assignEquipmentToPowerConnection(tent.id(), fridge.id(), alternativeConnection.id());
         Path file = tempDirectory.resolve("multiple-power-connections.pplan");
 
@@ -996,6 +1017,8 @@ class PlanFileServiceTest {
         assertFalse(loadedPlan.showCableLabel(loadedAlternative.id()));
         assertTrue(loadedPlan.isCableHidden(loadedAlternative.id()));
         assertTrue(loadedPlan.isCableLocked(loadedAlternative.id()));
+        assertEquals(0.4, loadedPlan.cableOpacity(loadedAlternative.id()), 0.000001);
+        assertTrue(loadedAlternative.customCableLabelPosition());
         Tent loadedTent = (Tent) loadedPlan.findObject(tent.id()).orElseThrow();
         assertEquals(alternativeConnection.id(), loadedTent.equipment().get(1).powerConnectionId());
         assertEquals(1200, new PowerSummaryService().summaries(loadedPlan).get(0).usedWatts());
