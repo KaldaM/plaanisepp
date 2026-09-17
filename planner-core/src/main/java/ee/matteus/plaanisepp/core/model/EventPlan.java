@@ -1802,9 +1802,7 @@ public class EventPlan {
                     }
                     if (object instanceof EquipmentContainer container) {
                         return container.equipment().stream()
-                                .filter(equipment -> equipment.usesDefaultPower()
-                                        ? connection.defaultForConsumer()
-                                        : connection.id().equals(equipment.powerConnectionId()))
+                                .filter(equipment -> equipment.usesPowerConnection(connection))
                                 .mapToInt(Equipment::requiredWatts)
                                 .sum();
                     }

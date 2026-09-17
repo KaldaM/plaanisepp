@@ -54,6 +54,13 @@ public class Equipment {
         return powerConnectionId.isEmpty();
     }
 
+    /** Checks an existing power connection of the object containing this equipment. */
+    public boolean usesPowerConnection(PowerConnection connection) {
+        return usesDefaultPower()
+                ? connection.defaultForConsumer()
+                : connection.id().equals(powerConnectionId);
+    }
+
     public void assignPowerConnection(String powerConnectionId) {
         this.powerConnectionId = powerConnectionId == null ? "" : powerConnectionId.trim();
     }

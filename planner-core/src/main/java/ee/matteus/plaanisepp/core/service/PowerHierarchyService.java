@@ -71,10 +71,7 @@ public final class PowerHierarchyService {
         List<EquipmentRow> equipment = new ArrayList<>();
         if (object instanceof EquipmentContainer container) {
             for (Equipment item : container.equipment()) {
-                boolean usesConnection = item.usesDefaultPower()
-                        ? connection.defaultForConsumer()
-                        : connection.id().equals(item.powerConnectionId());
-                if (usesConnection) {
+                if (item.usesPowerConnection(connection)) {
                     equipment.add(new EquipmentRow(item.id(), item.name(), item.requiredWatts()));
                 }
             }

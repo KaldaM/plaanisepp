@@ -17,6 +17,43 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PowerHierarchyServiceTest {
     @Test
+    void assignsEquipmentAndDemandToDefaultAndAlternativeConnectionsConsistently() {
+        EventPlan plan = new EventPlan("Seadmete ühendused");
+        PowerSource source = new PowerSource("source", "Kilp", new Position(0, 0));
+        source.addOutlet(new PowerOutlet("default-outlet", ConnectorType.SCHUKO_230V, 3500));
+        source.addOutlet(new PowerOutlet("alternative-outlet", ConnectorType.SCHUKO_230V, 3500));
+        Tent tent = new Tent("tent", "Telk", new Position(50, 0));
+        Equipment automatic = new Equipment("automatic", "Valgusti", 100);
+        Equipment explicitDefault = new Equipment("explicit-default", "Külmik", 200);
+        Equipment alternative = new Equipment("alternative", "Kohvimasin", 500);
+        tent.addEquipment(automatic);
+        tent.addEquipment(explicitDefault);
+        tent.addEquipment(alternative);
+        plan.addObject(source);
+        plan.addObject(tent);
+        PowerConnection defaultConnection = plan.connectToPower(
+                source.id(), tent.id(), ConnectorType.SCHUKO_230V, "default-outlet").orElseThrow();
+        PowerConnection alternativeConnection = plan.addAlternativePowerConnection(
+                source.id(), tent.id(), ConnectorType.SCHUKO_230V, "alternative-outlet").orElseThrow();
+        explicitDefault.assignPowerConnection(defaultConnection.id());
+        alternative.assignPowerConnection(alternativeConnection.id());
+
+        PowerHierarchyService.SourceRow result = new PowerHierarchyService().summarize(plan).sources().getFirst();
+        PowerHierarchyService.ConsumerRow defaultRow = result.outlets().getFirst().consumers().getFirst();
+        PowerHierarchyService.ConsumerRow alternativeRow = result.outlets().get(1).consumers().getFirst();
+
+        assertEquals(List.of("automatic", "explicit-default"), defaultRow.equipment().stream()
+                .map(PowerHierarchyService.EquipmentRow::id).toList());
+        assertEquals(List.of("alternative"), alternativeRow.equipment().stream()
+                .map(PowerHierarchyService.EquipmentRow::id).toList());
+        assertEquals(300, defaultRow.usedWatts());
+        assertEquals(500, alternativeRow.usedWatts());
+        assertEquals(800, result.usedWatts());
+        assertEquals(300, plan.powerDemandWatts(defaultConnection));
+        assertEquals(500, plan.powerDemandWatts(alternativeConnection));
+    }
+
+    @Test
     void numbersInterleavedOutletTypesIndependentlyForEachSource() {
         EventPlan plan = new EventPlan("Väljundite nummerdus");
         PowerSource first = new PowerSource("first", "Esimene kilp", new Position(0, 0));
