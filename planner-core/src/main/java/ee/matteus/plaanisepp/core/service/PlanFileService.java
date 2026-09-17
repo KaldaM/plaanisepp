@@ -203,26 +203,10 @@ public class PlanFileService {
             writeObject(properties, "object." + index + ".", objects.get(index));
         }
 
-        properties.setProperty("connections.count", Integer.toString(plan.powerConnections().size()));
-        for (int index = 0; index < plan.powerConnections().size(); index++) {
-            PowerConnection connection = plan.powerConnections().get(index);
-            String prefix = "connection." + index + ".";
-            properties.setProperty(prefix + "id", connection.id());
-            properties.setProperty(prefix + "defaultForConsumer", Boolean.toString(connection.defaultForConsumer()));
-            properties.setProperty(prefix + "sourceId", connection.sourceId());
-            properties.setProperty(prefix + "consumerId", connection.consumerId());
-            properties.setProperty(prefix + "connectorType", connection.connectorType().name());
-            properties.setProperty(prefix + "outletId", connection.outletId());
-            properties.setProperty(prefix + "cableNotes", connection.cableNotes());
-            properties.setProperty(prefix + "cableLengthNotes", connection.cableLengthNotes());
-            properties.setProperty(prefix + "showCableLabel", Boolean.toString(plan.showCableLabel(connection.id())));
-            properties.setProperty(prefix + "hidden", Boolean.toString(plan.isCableHidden(connection.id())));
-            properties.setProperty(prefix + "locked", Boolean.toString(plan.isCableLocked(connection.id())));
-            properties.setProperty(prefix + "opacity", Double.toString(plan.cableOpacity(connection.id())));
-            properties.setProperty(prefix + "customCableLabelPosition", Boolean.toString(connection.customCableLabelPosition()));
-            properties.setProperty(prefix + "cableLabelOffsetX", Double.toString(connection.cableLabelOffset().x()));
-            properties.setProperty(prefix + "cableLabelOffsetY", Double.toString(connection.cableLabelOffset().y()));
-            writePoints(properties, prefix + "routePoints.count", prefix + "routePoint.", connection.routePoints());
+        List<PowerConnection> connections = plan.powerConnections();
+        properties.setProperty("connections.count", Integer.toString(connections.size()));
+        for (int index = 0; index < connections.size(); index++) {
+            writePowerConnection(properties, "connection." + index + ".", plan, connections.get(index));
         }
         properties.setProperty("layers.count", Integer.toString(plan.layerOrder().size()));
         for (int index = 0; index < plan.layerOrder().size(); index++) {
@@ -805,6 +789,30 @@ public class PlanFileService {
         public byte[] data() {
             return data.clone();
         }
+    }
+
+    private void writePowerConnection(
+            Properties properties,
+            String prefix,
+            EventPlan plan,
+            PowerConnection connection
+    ) {
+        properties.setProperty(prefix + "id", connection.id());
+        properties.setProperty(prefix + "defaultForConsumer", Boolean.toString(connection.defaultForConsumer()));
+        properties.setProperty(prefix + "sourceId", connection.sourceId());
+        properties.setProperty(prefix + "consumerId", connection.consumerId());
+        properties.setProperty(prefix + "connectorType", connection.connectorType().name());
+        properties.setProperty(prefix + "outletId", connection.outletId());
+        properties.setProperty(prefix + "cableNotes", connection.cableNotes());
+        properties.setProperty(prefix + "cableLengthNotes", connection.cableLengthNotes());
+        properties.setProperty(prefix + "showCableLabel", Boolean.toString(plan.showCableLabel(connection.id())));
+        properties.setProperty(prefix + "hidden", Boolean.toString(plan.isCableHidden(connection.id())));
+        properties.setProperty(prefix + "locked", Boolean.toString(plan.isCableLocked(connection.id())));
+        properties.setProperty(prefix + "opacity", Double.toString(plan.cableOpacity(connection.id())));
+        properties.setProperty(prefix + "customCableLabelPosition", Boolean.toString(connection.customCableLabelPosition()));
+        properties.setProperty(prefix + "cableLabelOffsetX", Double.toString(connection.cableLabelOffset().x()));
+        properties.setProperty(prefix + "cableLabelOffsetY", Double.toString(connection.cableLabelOffset().y()));
+        writePoints(properties, prefix + "routePoints.count", prefix + "routePoint.", connection.routePoints());
     }
 
     private void writeObject(Properties properties, String prefix, PlannerObject object) {
