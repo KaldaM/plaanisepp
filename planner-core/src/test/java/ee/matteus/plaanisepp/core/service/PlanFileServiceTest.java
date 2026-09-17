@@ -302,6 +302,53 @@ class PlanFileServiceTest {
     }
 
     @Test
+    void preservesInventoryPropertyKeysAndAppendsLegacyGardenStones() {
+        EventPlan plan = new EventPlan("Inventar");
+        Tent tent = new Tent("tent", "Telk", new Position(0, 0));
+        tent.addInventoryItem(new InventoryItem("Laud", 2, "Telgis"));
+        plan.addObject(tent);
+        plan.addStandaloneInventoryItem(new InventoryItem("Tool", 3, "Varu"));
+        plan.setStandaloneGardenStoneCount(4);
+
+        Properties properties = service.createPlanProperties(plan, plan.mapImagePath());
+
+        assertEquals("1", properties.getProperty("object.0.inventory.count"));
+        assertEquals("Laud", properties.getProperty("object.0.inventory.0.name"));
+        assertEquals("2", properties.getProperty("object.0.inventory.0.quantity"));
+        assertEquals("Telgis", properties.getProperty("object.0.inventory.0.notes"));
+        assertEquals("2", properties.getProperty("inventory.standalone.count"));
+        assertEquals("Tool", properties.getProperty("inventory.standalone.0.name"));
+        assertEquals("3", properties.getProperty("inventory.standalone.0.quantity"));
+        assertEquals("Varu", properties.getProperty("inventory.standalone.0.notes"));
+        assertEquals("Aiakivi", properties.getProperty("inventory.standalone.1.name"));
+        assertEquals("4", properties.getProperty("inventory.standalone.1.quantity"));
+        assertEquals("", properties.getProperty("inventory.standalone.1.notes"));
+        assertEquals(1, plan.standaloneInventoryItems().size());
+        assertEquals(4, plan.standaloneGardenStoneCount());
+    }
+
+    @Test
+    void usesSameDefaultsForMissingObjectAndStandaloneInventoryFields() {
+        EventPlan plan = new EventPlan("Inventar");
+        plan.addObject(new Tent("tent", "Telk", new Position(0, 0)));
+        Properties properties = service.createPlanProperties(plan, plan.mapImagePath());
+        properties.setProperty("object.0.inventory.count", "1");
+        properties.setProperty("inventory.standalone.count", "1");
+
+        EventPlan restored = service.readPlan(properties);
+
+        Tent tent = (Tent) restored.findObject("tent").orElseThrow();
+        assertEquals(1, tent.inventoryItems().size());
+        assertEquals(1, restored.standaloneInventoryItems().size());
+        for (InventoryItem item : java.util.List.of(
+                tent.inventoryItems().getFirst(), restored.standaloneInventoryItems().getFirst())) {
+            assertEquals("Inventar", item.name());
+            assertEquals(0, item.quantity());
+            assertEquals("", item.notes());
+        }
+    }
+
+    @Test
     void savesAndLoadsStandaloneInventory() throws IOException {
         EventPlan plan = new EventPlan("Lisainventar");
         plan.addStandaloneInventoryItem(new InventoryItem("Laud", 6, "Sissepääsu juurde"));

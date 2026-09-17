@@ -1012,9 +1012,7 @@ public class PlanFileService {
         for (int index = 0; index < container.inventoryItems().size(); index++) {
             InventoryItem item = container.inventoryItems().get(index);
             String itemPrefix = prefix + "inventory." + index + ".";
-            properties.setProperty(itemPrefix + "name", item.name());
-            properties.setProperty(itemPrefix + "quantity", Integer.toString(item.quantity()));
-            properties.setProperty(itemPrefix + "notes", item.notes());
+            writeInventoryItem(properties, itemPrefix, item);
         }
     }
 
@@ -1025,27 +1023,25 @@ public class PlanFileService {
         for (int index = 0; index < plan.standaloneInventoryItems().size(); index++) {
             InventoryItem item = plan.standaloneInventoryItems().get(index);
             String prefix = "inventory.standalone." + index + ".";
-            properties.setProperty(prefix + "name", item.name());
-            properties.setProperty(prefix + "quantity", Integer.toString(item.quantity()));
-            properties.setProperty(prefix + "notes", item.notes());
+            writeInventoryItem(properties, prefix, item);
         }
         if (legacyGardenStoneCount > 0) {
             String prefix = "inventory.standalone." + plan.standaloneInventoryItems().size() + ".";
-            properties.setProperty(prefix + "name", "Aiakivi");
-            properties.setProperty(prefix + "quantity", Integer.toString(legacyGardenStoneCount));
-            properties.setProperty(prefix + "notes", "");
+            writeInventoryItem(properties, prefix, new InventoryItem("Aiakivi", legacyGardenStoneCount, ""));
         }
+    }
+
+    private void writeInventoryItem(Properties properties, String prefix, InventoryItem item) {
+        properties.setProperty(prefix + "name", item.name());
+        properties.setProperty(prefix + "quantity", Integer.toString(item.quantity()));
+        properties.setProperty(prefix + "notes", item.notes());
     }
 
     private void readStandaloneInventoryItems(Properties properties, EventPlan plan) {
         int itemCount = intValue(properties, "inventory.standalone.count", 0);
         for (int index = 0; index < itemCount; index++) {
             String prefix = "inventory.standalone." + index + ".";
-            plan.addStandaloneInventoryItem(new InventoryItem(
-                    properties.getProperty(prefix + "name", "Inventar"),
-                    intValue(properties, prefix + "quantity", 0),
-                    properties.getProperty(prefix + "notes", "")
-            ));
+            plan.addStandaloneInventoryItem(readInventoryItem(properties, prefix));
         }
     }
 
@@ -1053,12 +1049,16 @@ public class PlanFileService {
         int itemCount = intValue(properties, prefix + "inventory.count", 0);
         for (int index = 0; index < itemCount; index++) {
             String itemPrefix = prefix + "inventory." + index + ".";
-            container.addInventoryItem(new InventoryItem(
-                    properties.getProperty(itemPrefix + "name", "Inventar"),
-                    intValue(properties, itemPrefix + "quantity", 0),
-                    properties.getProperty(itemPrefix + "notes", "")
-            ));
+            container.addInventoryItem(readInventoryItem(properties, itemPrefix));
         }
+    }
+
+    private InventoryItem readInventoryItem(Properties properties, String prefix) {
+        return new InventoryItem(
+                properties.getProperty(prefix + "name", "Inventar"),
+                intValue(properties, prefix + "quantity", 0),
+                properties.getProperty(prefix + "notes", "")
+        );
     }
 
     private FenceRow readFenceRow(Properties properties, String prefix) {
