@@ -6,6 +6,36 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WebViewLegendMapperTest {
+    @Test void permitLegendSummarizesOnlyExportedFenceNetworkMembers() {
+        var plan = new EventPlan("Osaliselt nähtav aed");
+        var hidden = new FenceRow("hidden", "Peidetud algus", new Position(0, 0));
+        hidden.setSegmentCount(3);
+        hidden.setHidden(true);
+        var visible = new FenceRow("visible", "Nähtav jätk", hidden.endPosition(plan.pixelsPerMeter()));
+        visible.setSegmentCount(2);
+        visible.setColorHex("#ff0000");
+        var separate = new FenceRow("separate", "Eraldi aed", new Position(200, 100));
+        plan.addObject(hidden);
+        plan.addObject(visible);
+        plan.addObject(separate);
+        plan.setFenceRowJoints(visible, hidden.endJointId(), visible.endJointId());
+
+        var result = new WebViewMapper().map(plan, WebViewMapper.Profile.PERMIT, 0, 0, false);
+
+        assertEquals(List.of("visible", "separate"), result.objects().stream().map(o -> o.get("id")).toList());
+        assertEquals(2, result.entries().size());
+        var network = result.entries().getFirst();
+        assertEquals("visible", network.get("id"));
+        assertEquals("Nähtav jätk", network.get("name"));
+        assertEquals(List.of("visible"), network.get("memberIds"));
+        assertEquals(List.of("#ff0000"), network.get("colors"));
+        assertEquals(2, network.get("segments"));
+        assertEquals(7.0, (double) network.get("lengthMeters"), .000001);
+        assertEquals(1, network.get("parts"));
+        assertEquals(List.of("separate"), result.entries().get(1).get("memberIds"));
+        assertEquals(1, result.entries().get(1).get("segments"));
+    }
+
     @Test void connectedFencesHaveOneIdentityWithoutChangingDrawingOrderOrMergingTouchingRows() {
         var plan = new EventPlan("Aedade kontroll");
         var first = new FenceRow("first", "Toiduala", new Position(100, 100)); first.setSegmentCount(3);
