@@ -9,6 +9,8 @@ import ee.matteus.plaanisepp.core.model.Position;
 import ee.matteus.plaanisepp.core.model.Tent;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,6 +66,42 @@ class InventorySummaryServiceTest {
     @Test
     void emptyPlanHasEmptyInventory() {
         assertTrue(new InventorySummaryService().summarize(new EventPlan("Tühi")).isEmpty());
+    }
+
+    @Test
+    void groupsInventoryIgnoringCaseWhilePreservingSourceRowsAndFirstSpelling() {
+        EventPlan plan = new EventPlan("Inventari koondamine");
+        Tent first = new Tent("first", "Esimene telk", new Position(0, 0));
+        first.addInventoryItem(new InventoryItem("Tool", 4, ""));
+        first.addInventoryItem(new InventoryItem("", 8, "Puuduv nimi"));
+        first.addInventoryItem(new InventoryItem("laud", 2, "Esimene partii"));
+        first.addInventoryItem(new InventoryItem("LAUD", 3, "Teine partii"));
+        first.addInventoryItem(new InventoryItem("Kast", 0, "Tühi"));
+        Tent second = new Tent("second", "Teine telk", new Position(100, 0));
+        second.addInventoryItem(new InventoryItem("Laud", 5, "Laenatud"));
+        plan.addObject(first);
+        plan.addObject(second);
+
+        InventorySummaryService.Summary summary = new InventorySummaryService().summarize(plan);
+
+        assertEquals(List.of(
+                new InventorySummaryService.NamedItem("laud", 10),
+                new InventorySummaryService.NamedItem("Tool", 4)
+        ), summary.objectInventoryItems());
+        assertEquals(List.of(
+                new InventorySummaryService.ObjectInventoryGroup("laud", 10, List.of(
+                        new InventorySummaryService.ObjectInventoryContribution(
+                                "first", "Esimene telk", "Telk", 2, 2, "Esimene partii"),
+                        new InventorySummaryService.ObjectInventoryContribution(
+                                "first", "Esimene telk", "Telk", 3, 3, "Teine partii"),
+                        new InventorySummaryService.ObjectInventoryContribution(
+                                "second", "Teine telk", "Telk", 0, 5, "Laenatud")
+                )),
+                new InventorySummaryService.ObjectInventoryGroup("Tool", 4, List.of(
+                        new InventorySummaryService.ObjectInventoryContribution(
+                                "first", "Esimene telk", "Telk", 0, 4, "")
+                ))
+        ), summary.objectInventoryGroups());
     }
 
     @Test

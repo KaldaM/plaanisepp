@@ -40,34 +40,9 @@ public final class InventorySummaryService {
                 .filter(item -> InventoryItemNames.isGardenStone(item.name()))
                 .mapToInt(item -> item.quantity())
                 .sum();
-        Map<String, Integer> inventoryCounts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        Map<String, List<ObjectInventoryContribution>> inventoryContributions =
-                new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        plan.objects().stream()
-                .filter(InventoryContainer.class::isInstance)
-                .forEach(object -> {
-                    List<ee.matteus.plaanisepp.core.model.InventoryItem> items =
-                            ((InventoryContainer) object).inventoryItems();
-                    for (int itemIndex = 0; itemIndex < items.size(); itemIndex++) {
-                        var item = items.get(itemIndex);
-                        if (item.name().isBlank() || item.quantity() <= 0) {
-                            continue;
-                        }
-                            inventoryCounts.merge(item.name(), item.quantity(), Integer::sum);
-                            inventoryContributions.computeIfAbsent(item.name(), ignored -> new ArrayList<>())
-                                    .add(new ObjectInventoryContribution(
-                                            object.id(), object.name(), objectTypeName(object), itemIndex,
-                                            item.quantity(), item.notes()
-                                    ));
-                    }
-                });
-        List<NamedItem> objectInventoryItems = inventoryCounts.entrySet().stream()
-                .map(entry -> new NamedItem(entry.getKey(), entry.getValue()))
-                .toList();
-        List<ObjectInventoryGroup> objectInventoryGroups = inventoryCounts.entrySet().stream()
-                .map(entry -> new ObjectInventoryGroup(
-                        entry.getKey(), entry.getValue(), inventoryContributions.get(entry.getKey())
-                ))
+        List<ObjectInventoryGroup> objectInventoryGroups = summarizeObjectInventory(plan);
+        List<NamedItem> objectInventoryItems = objectInventoryGroups.stream()
+                .map(group -> new NamedItem(group.name(), group.totalCount()))
                 .toList();
         return new Summary(
                 fences,
@@ -79,6 +54,35 @@ public final class InventorySummaryService {
                 objectInventoryItems,
                 objectInventoryGroups
         );
+    }
+
+    private List<ObjectInventoryGroup> summarizeObjectInventory(EventPlan plan) {
+        Map<String, List<ObjectInventoryContribution>> contributionsByName =
+                new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (PlannerObject object : plan.objects()) {
+            if (!(object instanceof InventoryContainer container)) {
+                continue;
+            }
+            var items = container.inventoryItems();
+            for (int itemIndex = 0; itemIndex < items.size(); itemIndex++) {
+                var item = items.get(itemIndex);
+                if (item.name().isBlank() || item.quantity() <= 0) {
+                    continue;
+                }
+                contributionsByName.computeIfAbsent(item.name(), ignored -> new ArrayList<>())
+                        .add(new ObjectInventoryContribution(
+                                object.id(), object.name(), objectTypeName(object), itemIndex,
+                                item.quantity(), item.notes()
+                        ));
+            }
+        }
+        return contributionsByName.entrySet().stream()
+                .map(entry -> new ObjectInventoryGroup(
+                        entry.getKey(),
+                        entry.getValue().stream().mapToInt(ObjectInventoryContribution::quantity).sum(),
+                        entry.getValue()
+                ))
+                .toList();
     }
 
     private FenceStoneNetwork fenceStoneNetwork(
