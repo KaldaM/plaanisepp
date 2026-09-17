@@ -881,6 +881,41 @@ class PlanFileServiceTest {
     }
 
     @Test
+    void preservesDistinctPropertyKeysForShapeAndCableRoutePoints() {
+        EventPlan plan = new EventPlan("Punktid");
+        LineObject line = new LineObject("line", "Valguskett", new Position(0, 0));
+        List<Position> shapePoints = List.of(new Position(-2.5, 4.25), new Position(12, -8));
+        line.setPoints(shapePoints);
+        line.addEquipment(new Equipment("Valgusti", 100));
+        PowerSource source = new PowerSource("source", "Kilp", new Position(50, 50));
+        source.addOutlet(new PowerOutlet("outlet", ConnectorType.SCHUKO_230V, 3500));
+        plan.addObject(line);
+        plan.addObject(source);
+        PowerConnection connection = plan.connectToPower(
+                source.id(), line.id(), ConnectorType.SCHUKO_230V, "outlet").orElseThrow();
+        List<Position> routePoints = List.of(new Position(20.5, -3.25), new Position(-10, 15));
+        plan.updateCableRoutePointsForConnection(connection.id(), routePoints);
+
+        Properties properties = service.createPlanProperties(plan, plan.mapImagePath());
+
+        assertEquals("2", properties.getProperty("object.0.points.count"));
+        assertEquals("-2.5", properties.getProperty("object.0.point.0.x"));
+        assertEquals("4.25", properties.getProperty("object.0.point.0.y"));
+        assertEquals("12.0", properties.getProperty("object.0.point.1.x"));
+        assertEquals("-8.0", properties.getProperty("object.0.point.1.y"));
+        assertEquals("2", properties.getProperty("connection.0.routePoints.count"));
+        assertEquals("20.5", properties.getProperty("connection.0.routePoint.0.x"));
+        assertEquals("-3.25", properties.getProperty("connection.0.routePoint.0.y"));
+        assertEquals("-10.0", properties.getProperty("connection.0.routePoint.1.x"));
+        assertEquals("15.0", properties.getProperty("connection.0.routePoint.1.y"));
+
+        EventPlan restored = service.readPlan(properties);
+
+        assertEquals(shapePoints, ((LineObject) restored.findObject(line.id()).orElseThrow()).points());
+        assertEquals(routePoints, restored.powerConnections().getFirst().routePoints());
+    }
+
+    @Test
     void savesAndLoadsAreaAndLinePowerConnections() throws IOException {
         EventPlan plan = new EventPlan("Test");
         PowerSource source = new PowerSource("source", "Kapp", new Position(50, 50));

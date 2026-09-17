@@ -222,13 +222,7 @@ public class PlanFileService {
             properties.setProperty(prefix + "customCableLabelPosition", Boolean.toString(connection.customCableLabelPosition()));
             properties.setProperty(prefix + "cableLabelOffsetX", Double.toString(connection.cableLabelOffset().x()));
             properties.setProperty(prefix + "cableLabelOffsetY", Double.toString(connection.cableLabelOffset().y()));
-            properties.setProperty(prefix + "routePoints.count", Integer.toString(connection.routePoints().size()));
-            for (int pointIndex = 0; pointIndex < connection.routePoints().size(); pointIndex++) {
-                Position point = connection.routePoints().get(pointIndex);
-                String pointPrefix = prefix + "routePoint." + pointIndex + ".";
-                properties.setProperty(pointPrefix + "x", Double.toString(point.x()));
-                properties.setProperty(pointPrefix + "y", Double.toString(point.y()));
-            }
+            writePoints(properties, prefix + "routePoints.count", prefix + "routePoint.", connection.routePoints());
         }
         properties.setProperty("layers.count", Integer.toString(plan.layerOrder().size()));
         for (int index = 0; index < plan.layerOrder().size(); index++) {
@@ -442,7 +436,7 @@ public class PlanFileService {
                 : plan.addAlternativePowerConnection(
                         sourceId, consumerId, connectorType, outletId, cableNotes, cableLengthNotes, connectionId);
         loadedConnection.ifPresent(connection -> plan.updateCableRoutePointsForConnection(
-                connection.id(), readRoutePoints(properties, prefix)));
+                connection.id(), readPoints(properties, prefix + "routePoints.count", prefix + "routePoint.")));
         loadedConnection.ifPresent(connection -> plan.setShowCableLabel(
                 connection.id(), booleanValue(properties, prefix + "showCableLabel", true)));
         loadedConnection.ifPresent(connection -> plan.setCableHidden(
@@ -927,7 +921,7 @@ public class PlanFileService {
         properties.setProperty(prefix + "type", "AREA_OBJECT");
         properties.setProperty(prefix + "colorHex", object.colorHex());
         properties.setProperty(prefix + "opacity", Double.toString(object.opacity()));
-        writePoints(properties, prefix, object.points());
+        writePoints(properties, prefix + "points.count", prefix + "point.", object.points());
         writeEquipment(properties, prefix, object);
     }
 
@@ -935,7 +929,7 @@ public class PlanFileService {
         properties.setProperty(prefix + "type", "LINE_OBJECT");
         properties.setProperty(prefix + "colorHex", object.colorHex());
         properties.setProperty(prefix + "widthPixels", Double.toString(object.widthPixels()));
-        writePoints(properties, prefix, object.points());
+        writePoints(properties, prefix + "points.count", prefix + "point.", object.points());
         writeEquipment(properties, prefix, object);
     }
 
@@ -1221,7 +1215,7 @@ public class PlanFileService {
         );
         object.setColorHex(properties.getProperty(prefix + "colorHex", "#f59e0b"));
         object.setOpacity(doubleValue(properties, prefix + "opacity", AreaObject.DEFAULT_OPACITY));
-        object.setPoints(readPoints(properties, prefix));
+        object.setPoints(readPoints(properties, prefix + "points.count", prefix + "point."));
         readEquipment(properties, prefix, object);
         return object;
     }
@@ -1234,7 +1228,7 @@ public class PlanFileService {
         );
         object.setColorHex(properties.getProperty(prefix + "colorHex", "#0f766e"));
         object.setWidthPixels(doubleValue(properties, prefix + "widthPixels", LineObject.DEFAULT_WIDTH_PIXELS));
-        object.setPoints(readPoints(properties, prefix));
+        object.setPoints(readPoints(properties, prefix + "points.count", prefix + "point."));
         readEquipment(properties, prefix, object);
         return object;
     }
@@ -1271,30 +1265,21 @@ public class PlanFileService {
         );
     }
 
-    private List<Position> readRoutePoints(Properties properties, String prefix) {
-        List<Position> routePoints = new java.util.ArrayList<>();
-        int routePointCount = intValue(properties, prefix + "routePoints.count", 0);
-        for (int index = 0; index < routePointCount; index++) {
-            routePoints.add(readPosition(properties, prefix + "routePoint." + index + "."));
-        }
-        return routePoints;
-    }
-
-    private void writePoints(Properties properties, String prefix, List<Position> points) {
-        properties.setProperty(prefix + "points.count", Integer.toString(points.size()));
+    private void writePoints(Properties properties, String countKey, String pointPrefix, List<Position> points) {
+        properties.setProperty(countKey, Integer.toString(points.size()));
         for (int index = 0; index < points.size(); index++) {
             Position point = points.get(index);
-            String pointPrefix = prefix + "point." + index + ".";
-            properties.setProperty(pointPrefix + "x", Double.toString(point.x()));
-            properties.setProperty(pointPrefix + "y", Double.toString(point.y()));
+            String prefix = pointPrefix + index + ".";
+            properties.setProperty(prefix + "x", Double.toString(point.x()));
+            properties.setProperty(prefix + "y", Double.toString(point.y()));
         }
     }
 
-    private List<Position> readPoints(Properties properties, String prefix) {
+    private List<Position> readPoints(Properties properties, String countKey, String pointPrefix) {
         List<Position> points = new java.util.ArrayList<>();
-        int pointCount = intValue(properties, prefix + "points.count", 0);
+        int pointCount = intValue(properties, countKey, 0);
         for (int index = 0; index < pointCount; index++) {
-            points.add(readPosition(properties, prefix + "point." + index + "."));
+            points.add(readPosition(properties, pointPrefix + index + "."));
         }
         return points;
     }
