@@ -11,7 +11,9 @@ import ee.matteus.plaanisepp.core.model.PowerOutlet;
 import ee.matteus.plaanisepp.core.model.PowerSource;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class PowerHierarchyService {
     public Hierarchy summarize(EventPlan plan) {
@@ -29,13 +31,14 @@ public final class PowerHierarchyService {
 
     private SourceRow sourceRow(EventPlan plan, PowerSource source) {
         List<OutletRow> outlets = new ArrayList<>();
-        for (int index = 0; index < source.outlets().size(); index++) {
-            PowerOutlet outlet = source.outlets().get(index);
+        Map<ConnectorType, Integer> outletTypeCounts = new HashMap<>();
+        for (PowerOutlet outlet : source.outlets()) {
+            int typeIndex = outletTypeCounts.merge(outlet.type(), 1, Integer::sum);
             outlets.add(new OutletRow(
                     outlet.id(),
                     outlet.name(),
                     outlet.type(),
-                    outletTypeIndex(source, outlet, index),
+                    typeIndex,
                     outlet.capacityWatts(),
                     plan.outletDemandWatts(outlet.id()),
                     connections(plan, source.id(), outlet.id())
@@ -85,16 +88,6 @@ public final class PowerHierarchyService {
                 object.groupName(),
                 equipment
         );
-    }
-
-    private int outletTypeIndex(PowerSource source, PowerOutlet targetOutlet, int targetIndex) {
-        int matchingIndex = 0;
-        for (int index = 0; index <= targetIndex; index++) {
-            if (source.outlets().get(index).type() == targetOutlet.type()) {
-                matchingIndex++;
-            }
-        }
-        return matchingIndex;
     }
 
     public record Hierarchy(List<SourceRow> sources, List<UnconnectedConsumerRow> unconnectedConsumers) {

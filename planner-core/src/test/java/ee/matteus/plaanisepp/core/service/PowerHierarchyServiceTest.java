@@ -10,10 +10,40 @@ import ee.matteus.plaanisepp.core.model.PowerSource;
 import ee.matteus.plaanisepp.core.model.Tent;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PowerHierarchyServiceTest {
+    @Test
+    void numbersInterleavedOutletTypesIndependentlyForEachSource() {
+        EventPlan plan = new EventPlan("Väljundite nummerdus");
+        PowerSource first = new PowerSource("first", "Esimene kilp", new Position(0, 0));
+        first.addOutlet(new PowerOutlet("schuko-1", ConnectorType.SCHUKO_230V, 3500));
+        first.addOutlet(new PowerOutlet("industrial-1", ConnectorType.INDUSTRIAL_16A, 11000));
+        first.addOutlet(new PowerOutlet("schuko-2", ConnectorType.SCHUKO_230V, 3500));
+        first.addOutlet(new PowerOutlet("industrial-2", ConnectorType.INDUSTRIAL_16A, 11000));
+        first.addOutlet(new PowerOutlet("industrial-32", ConnectorType.INDUSTRIAL_32A, 22000));
+        PowerSource second = new PowerSource("second", "Teine kilp", new Position(100, 0));
+        second.addOutlet(new PowerOutlet("second-industrial", ConnectorType.INDUSTRIAL_16A, 11000));
+        second.addOutlet(new PowerOutlet("second-schuko", ConnectorType.SCHUKO_230V, 3500));
+        plan.addObject(first);
+        plan.addObject(second);
+        plan.addObject(new PowerSource("empty", "Tühi kilp", new Position(200, 0)));
+
+        PowerHierarchyService.Hierarchy hierarchy = new PowerHierarchyService().summarize(plan);
+
+        assertEquals(List.of("schuko-1", "industrial-1", "schuko-2", "industrial-2", "industrial-32"),
+                hierarchy.sources().getFirst().outlets().stream()
+                        .map(PowerHierarchyService.OutletRow::id).toList());
+        assertEquals(List.of(1, 1, 2, 2, 1), hierarchy.sources().getFirst().outlets().stream()
+                .map(PowerHierarchyService.OutletRow::typeIndex).toList());
+        assertEquals(List.of(1, 1), hierarchy.sources().get(1).outlets().stream()
+                .map(PowerHierarchyService.OutletRow::typeIndex).toList());
+        assertTrue(hierarchy.sources().get(2).outlets().isEmpty());
+    }
+
     @Test
     void summarizesSourcesOutletsConnectionsEquipmentAndUnconnectedConsumers() {
         EventPlan plan = new EventPlan("Vool");
