@@ -13,20 +13,7 @@ public final class WebViewExporter {
                           int width, int height, Path target) throws IOException {
         var mapper = new WebViewMapper();
         String json = mapper.toJson(mapper.map(plan, profile, width, height, mapPng.length > 0));
-        String template;
-        try (InputStream in = WebViewExporter.class.getResourceAsStream("/web-view/index.html")) {
-            if (in == null) throw new IOException("Veebivaate mall puudub.");
-            template = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        // JSON in an HTML script element must not be able to terminate that element.
-        String client;
-        try (InputStream in = WebViewExporter.class.getResourceAsStream("/web-view/client.js")) {
-            if (in == null) throw new IOException("Veebivaate klient puudub.");
-            client = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        String html = template.replace("__CLIENT_SCRIPT__", client)
-                .replace("__MAP_DATA__", mapPng.length == 0 ? "" : "data:image/png;base64," + Base64.getEncoder().encodeToString(mapPng))
-                .replace("__PLAN_DATA__", json.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"));
+        String html = createHtml(json, mapPng);
         Path absolute = target.toAbsolutePath();
         Path temp = Files.createTempFile(absolute.getParent(), ".web-export-", ".zip");
         try {
@@ -38,6 +25,23 @@ public final class WebViewExporter {
             Files.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING);
         } finally { Files.deleteIfExists(temp); }
     }
+    private static String createHtml(String json, byte[] mapPng) throws IOException {
+        String template = readResource("/web-view/index.html", "Veebivaate mall puudub.");
+        String client = readResource("/web-view/client.js", "Veebivaate klient puudub.");
+        // JSON in an HTML script element must not be able to terminate that element.
+        String escapedJson = json.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026");
+        return template.replace("__CLIENT_SCRIPT__", client)
+                .replace("__MAP_DATA__", mapPng.length == 0 ? "" : "data:image/png;base64," + Base64.getEncoder().encodeToString(mapPng))
+                .replace("__PLAN_DATA__", escapedJson);
+    }
+
+    private static String readResource(String path, String missingMessage) throws IOException {
+        try (InputStream in = WebViewExporter.class.getResourceAsStream(path)) {
+            if (in == null) throw new IOException(missingMessage);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
     private static void entry(ZipOutputStream zip, String name, byte[] data) throws IOException {
         zip.putNextEntry(new ZipEntry(name)); zip.write(data); zip.closeEntry();
     }
