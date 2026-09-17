@@ -15,6 +15,37 @@ class WebViewExporterTest {
     final EventPlan plan = new EventPlan("Õhtune üritus");
     WebViewMapper.WebPlan view() { return mapper.map(plan, WebViewMapper.Profile.ORGANIZER, 800, 600, true); }
 
+    @Test void groupVisibilityControlsObjectsAndConnectedCablesWithoutChangingHiddenFlags() {
+        for (String group : List.of("Toitlustus", "")) {
+            var groupedPlan = new EventPlan("Grupi nähtavus");
+            var tent = new Tent("tent", "Telk", new Position(0, 0));
+            tent.setGroupName(group);
+            var source = new PowerSource("source", "Kilp", new Position(50, 0));
+            source.setGroupName("Elekter");
+            source.addOutlet(new PowerOutlet("outlet", ConnectorType.SCHUKO_230V, 3500));
+            groupedPlan.addObject(tent);
+            groupedPlan.addObject(source);
+            var connection = groupedPlan.connectToPower(
+                    source.id(), tent.id(), ConnectorType.SCHUKO_230V, "outlet").orElseThrow();
+            String groupName = group.isBlank() ? "Määramata" : group;
+
+            for (boolean groupHidden : List.of(true, false)) {
+                groupedPlan.setGroupHidden(groupName, groupHidden);
+                var objects = mapper.map(groupedPlan, WebViewMapper.Profile.TECHNICIAN, 0, 0, false).objects();
+                var exportedTent = objects.stream().filter(o -> o.get("id").equals(tent.id())).findFirst().orElseThrow();
+                var cable = objects.stream().filter(o -> o.get("id").equals("cable:" + connection.id())).findFirst().orElseThrow();
+                assertEquals(groupHidden, exportedTent.get("groupHidden"));
+                assertEquals(false, exportedTent.get("hidden"));
+                assertEquals(!groupHidden, exportedTent.get("visible"));
+                assertEquals(false, cable.get("hidden"));
+                assertEquals(false, cable.get("groupHidden"));
+                assertEquals(!groupHidden, cable.get("visible"));
+                assertEquals(groupHidden ? 0 : 1,
+                        mapper.map(groupedPlan, WebViewMapper.Profile.PERMIT, 0, 0, false).objects().size());
+            }
+        }
+    }
+
     @Test void exportsIndependentVisibilityAndParentDependencies() {
         var tent = new Tent("tent", "Telk", new Position(0, 0));
         tent.setHidden(true);

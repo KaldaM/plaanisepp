@@ -80,8 +80,8 @@ public final class WebViewMapper {
         v.put("rotation", o.rotationDegrees()); v.put("opacity", o.opacity());
         v.put("group", o.groupName());
         v.put("hidden", o.hidden());
-        v.put("groupHidden", plan.hiddenGroups().contains(o.groupName().isBlank() ? "Määramata" : o.groupName()));
-        v.put("visible", !o.hidden() && !plan.hiddenGroups().contains(o.groupName().isBlank() ? "Määramata" : o.groupName()));
+        v.put("groupHidden", groupHidden(plan, o));
+        v.put("visible", visible(plan, o));
         v.put("shape", "circle"); v.put("width", 24); v.put("height", 24);
         v.put("color", "#2563eb"); v.put("type", "Objekt");
         switch (o) {
@@ -181,7 +181,11 @@ public final class WebViewMapper {
     }
 
     private static boolean visible(EventPlan plan, PlannerObject o) {
-        return !o.hidden() && !plan.hiddenGroups().contains(o.groupName().isBlank() ? "Määramata" : o.groupName());
+        return !o.hidden() && !groupHidden(plan, o);
+    }
+
+    private static boolean groupHidden(EventPlan plan, PlannerObject o) {
+        return plan.hiddenGroups().contains(o.groupName().isBlank() ? "Määramata" : o.groupName());
     }
 
     // Matches desktop cable anchors: tent centre, area/line bounds centre, other objects' positions.
