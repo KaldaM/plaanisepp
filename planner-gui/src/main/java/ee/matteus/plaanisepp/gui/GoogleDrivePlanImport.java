@@ -1,0 +1,197 @@
+package ee.matteus.plaanisepp.gui;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
+
+final class GoogleDrivePlanImport {
+    private static final String DRIVE = "https://www.googleapis.com/drive/v3/";
+    private static final String SCOPE = "https://www.googleapis.com/auth/drive.file";
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(45);
+    private static final int MAX_DOWNLOAD_BYTES = 110 * 1024 * 1024;
+    private final ObjectMapper json = new ObjectMapper();
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+
+    Path importPlan(Path configuration, Consumer<URI> openBrowser) throws IOException, InterruptedException {
+        JsonNode client = json.readTree(configuration.toFile()).path("installed");
+        String clientId = required(client, "client_id");
+        String clientSecret = required(client, "client_secret");
+        String verifier = randomToken();
+        String state = randomToken();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var selection = new CompletableFuture<Selection>();
+        String redirect = "http://127.0.0.1:" + server.getAddress().getPort() + "/callback";
+        server.createContext("/callback", exchange -> {
+            try (exchange) {
+                Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+                boolean valid = exchange.getRequestMethod().equals("GET")
+                        && exchange.getRequestURI().getPath().equals("/callback")
+                        && state.equals(query.get("state"));
+                String code = query.getOrDefault("code", "");
+                String fileId = query.getOrDefault("picked_file_ids", "");
+                boolean selected = valid && !code.isBlank() && fileId.matches("[A-Za-z0-9_-]+");
+                String message = selected
+                        ? "Fail valitud. Naase Plaaniseppa, et näha impordi tulemust."
+                        : "Faili valimist ei õnnestunud lõpetada.";
+                byte[] body = message.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=UTF-8");
+                exchange.getResponseHeaders().set("Cache-Control", "no-store");
+                exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+                exchange.sendResponseHeaders(selected ? 200 : 400, body.length);
+                exchange.getResponseBody().write(body);
+                if (selected) {
+                    selection.complete(new Selection(code, fileId));
+                } else if (valid) {
+                    selection.completeExceptionally(new IOException("Google’i failivalik katkestati."));
+                }
+            }
+        });
+        Selection picked;
+        try {
+            server.start();
+            openBrowser.accept(URI.create("https://accounts.google.com/o/oauth2/v2/auth?" + form(Map.of(
+                    "client_id", clientId, "redirect_uri", redirect, "response_type", "code",
+                    "scope", SCOPE, "state", state, "code_challenge", base64(hash(verifier.getBytes(StandardCharsets.US_ASCII))),
+                    "code_challenge_method", "S256", "prompt", "consent select_account", "trigger_onepick", "true"))));
+            picked = selection.get(5, TimeUnit.MINUTES);
+        } catch (TimeoutException exception) {
+            throw new IOException("Google’i failivaliku aeg sai täis.");
+        } catch (ExecutionException exception) {
+            throw new IOException(exception.getCause().getMessage());
+        } finally {
+            server.stop(0);
+        }
+
+        var tokenRequest = HttpRequest.newBuilder(URI.create("https://oauth2.googleapis.com/token"))
+                .timeout(REQUEST_TIMEOUT).header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form(Map.of("client_id", clientId,
+                        "client_secret", clientSecret, "redirect_uri", redirect, "code", picked.code(),
+                        "code_verifier", verifier, "grant_type", "authorization_code")))).build();
+        String token = required(readJson(tokenRequest), "access_token");
+        String file = "files/" + picked.fileId();
+        JsonNode metadata = readJson(get(file + "?" + form(Map.of("supportsAllDrives", "true", "fields",
+                "name,parents,size,sha256Checksum,appProperties,isAppAuthorized,capabilities(canDownload)")), token));
+        if (!metadata.path("name").asText().toLowerCase(Locale.ROOT).endsWith(".pplan")
+                || !metadata.path("isAppAuthorized").asBoolean()
+                || !metadata.path("capabilities").path("canDownload").asBoolean()) {
+            throw new IOException("Vali allalaadimiseks lubatud .pplan fail.");
+        }
+        String parent = metadata.path("parents").path(0).asText("");
+        long size = metadata.path("size").asLong(-1);
+        if (parent.isBlank() || size <= 0 || size > MAX_DOWNLOAD_BYTES) {
+            throw new IOException("Failil puudub festivalikaust või selle suurus ei sobi importimiseks.");
+        }
+        JsonNode user = readJson(get("about?fields=user(permissionId)", token)).path("user");
+        byte[] bytes;
+        var response = http.send(get(file + "?alt=media&supportsAllDrives=true", token),
+                HttpResponse.BodyHandlers.ofInputStream());
+        try (var input = response.body()) {
+            checkStatus(response.statusCode());
+            bytes = input.readNBytes((int) size + 1);
+        }
+        String digest = HexFormat.of().formatHex(hash(bytes));
+        if (bytes.length != size || !digest.equals(metadata.path("sha256Checksum").asText(digest))) {
+            throw new IOException("Allalaaditud plaan ei vasta Drive’is kontrollitud versioonile.");
+        }
+        JsonNode properties = metadata.path("appProperties");
+        // A Picker import is scoped to the selected file and its immediate parent.
+        var revision = new CloudPlanRevision(clientId, required(user, "permissionId"), parent, parent,
+                picked.fileId(), properties.path("pplan.planId").asText(picked.fileId()),
+                properties.path("pplan.revisionId").asText(picked.fileId()),
+                properties.path("pplan.baseFileId").asText(""), digest, Instant.now());
+        return LocalPlanWorkingCopyRepository.openDefault()
+                .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), revision).localFile();
+    }
+
+    private HttpRequest get(String path, String token) {
+        return HttpRequest.newBuilder(URI.create(DRIVE + path)).timeout(REQUEST_TIMEOUT)
+                .header("Authorization", "Bearer " + token).build();
+    }
+
+    private JsonNode readJson(HttpRequest request) throws IOException, InterruptedException {
+        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        checkStatus(response.statusCode());
+        return json.readTree(response.body());
+    }
+
+    private static void checkStatus(int status) throws IOException {
+        if (status != 200) {
+            throw new IOException("Google’i päring ebaõnnestus (HTTP " + status + ").");
+        }
+    }
+
+    private static String required(JsonNode node, String key) throws IOException {
+        String value = node.path(key).asText("");
+        if (value.isBlank()) {
+            throw new IOException("Google’i seadistusest või vastusest puudub vajalik väli: " + key);
+        }
+        return value;
+    }
+
+    private static Map<String, String> parseQuery(String raw) {
+        var result = new HashMap<String, String>();
+        if (raw != null) {
+            for (String pair : raw.split("&")) {
+                String[] parts = pair.split("=", 2);
+                if (parts.length == 2) {
+                    result.put(URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
+                            URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return result;
+    }
+
+    private static String form(Map<String, String> values) {
+        return values.entrySet().stream().map(entry -> URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8)
+                + "=" + URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8)).collect(Collectors.joining("&"));
+    }
+
+    private static String randomToken() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return base64(bytes);
+    }
+
+    private static String base64(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static byte[] hash(byte[] bytes) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(bytes);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private record Selection(String code, String fileId) {
+    }
+}

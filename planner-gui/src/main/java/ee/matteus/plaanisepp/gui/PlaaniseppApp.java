@@ -1075,6 +1075,9 @@ public class PlaaniseppApp extends Application {
         openPlanItem.setAccelerator(new KeyCodeCombination(KeyCode.O, KeyCombination.CONTROL_DOWN));
         openPlanItem.setOnAction(event -> openPlan());
 
+        MenuItem openDrivePlanItem = new MenuItem("Ava Google Drive’ist…");
+        openDrivePlanItem.setOnAction(event -> openDrivePlan(openDrivePlanItem));
+
         MenuItem recentPlansItem = new MenuItem("Hiljutised plaanid…");
         recentPlansItem.setOnAction(event -> showStartupPlanDialog());
 
@@ -1115,6 +1118,7 @@ public class PlaaniseppApp extends Application {
         fileMenu.getItems().addAll(
                 newPlanItem,
                 openPlanItem,
+                openDrivePlanItem,
                 recentPlansItem,
                 new SeparatorMenuItem(),
                 savePlanItem,
@@ -15148,6 +15152,51 @@ public class PlaaniseppApp extends Application {
         }
 
         openPlanFile(selectedFile.get());
+    }
+
+    private void openDrivePlan(MenuItem menuItem) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Vali Google’i töölauakliendi JSON-fail");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Google OAuth JSON", "*.json"));
+        File configuration = chooser.showOpenDialog(stage);
+        if (configuration == null) {
+            return;
+        }
+
+        var task = new javafx.concurrent.Task<Path>() {
+            @Override
+            protected Path call() throws IOException, InterruptedException {
+                return new GoogleDrivePlanImport().importPlan(configuration.toPath(), uri ->
+                        getHostServices().showDocument(uri.toString()));
+            }
+        };
+        Alert progress = UiTheme.dialog(new Alert(Alert.AlertType.INFORMATION, "", ButtonType.CANCEL));
+        progress.initOwner(stage);
+        progress.setTitle("Google Drive");
+        progress.setHeaderText("Vali brauseris .pplan fail");
+        progress.setContentText("Pärast valimist salvestab Plaanisepp plaani siia arvutisse töökoopiana.");
+        progress.setOnCloseRequest(event -> task.cancel());
+        menuItem.setDisable(true);
+        task.setOnSucceeded(event -> {
+            menuItem.setDisable(false);
+            progress.close();
+            if (confirmDiscardUnsavedChanges()) {
+                openPlanFile(task.getValue().toFile());
+            } else {
+                recentPlanFiles.remember(task.getValue().toFile());
+            }
+        });
+        task.setOnFailed(event -> {
+            menuItem.setDisable(false);
+            progress.close();
+            showError("Drive’i plaani avamine ebaõnnestus", task.getException().getMessage());
+        });
+        task.setOnCancelled(event -> {
+            menuItem.setDisable(false);
+            progress.close();
+        });
+        progress.show();
+        Thread.ofVirtual().name("google-drive-import").start(task);
     }
 
     private void showStartupPlanDialog() {
