@@ -280,6 +280,7 @@ public class PlaaniseppApp extends Application {
     private boolean shiftKeyPressed;
     private long lastShiftPressNanos;
     private boolean objectSearchPreviousExpanded;
+    private boolean objectSearchOpenedSidebar;
     private String objectSearchPreviousText = "";
     private Timeline objectSearchHighlightTimeline;
     private Node objectSearchHighlight;
@@ -616,7 +617,8 @@ public class PlaaniseppApp extends Application {
         scene.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
             if (quickObjectSearchActive
                     && event.getTarget() instanceof Node target
-                    && !isInsideObjectListSection(target)) {
+                    && !isInside(target, objectListSection)
+                    && !isInside(target, sidebarToggle)) {
                 deactivateQuickObjectSearch();
             }
         });
@@ -963,17 +965,21 @@ public class PlaaniseppApp extends Application {
         }
         quickObjectSearchActive = true;
         objectSearchPreviousExpanded = objectListSection.isExpanded();
+        objectSearchOpenedSidebar = !workspaceSplit.getItems().contains(workspaceSidebar);
         objectSearchPreviousText = objectSearchField.getText();
-        boolean animated = objectListSection.isAnimated();
-        objectListSection.setAnimated(false);
+        setWorkspaceSidebarVisible(true);
+        applySidebarSectionVisibility(OBJECT_LIST_SECTION);
         objectListSection.setExpanded(true);
         objectSearchField.clear();
         selectFirstQuickSearchResult();
-        Platform.runLater(() -> {
-            objectListSection.setAnimated(animated);
+        Platform.runLater(this::focusQuickObjectSearch);
+    }
+
+    private void focusQuickObjectSearch() {
+        if (quickObjectSearchActive && !objectSearchField.isFocused()) {
             objectSearchField.requestFocus();
             objectSearchField.selectAll();
-        });
+        }
     }
 
     private void finishQuickObjectSearch() {
@@ -983,19 +989,27 @@ public class PlaaniseppApp extends Application {
         quickObjectSearchActive = false;
         objectSearchField.setText(objectSearchPreviousText);
         objectListSection.setExpanded(objectSearchPreviousExpanded);
+        applySidebarSectionVisibility(OBJECT_LIST_SECTION);
+        if (objectSearchOpenedSidebar) {
+            setWorkspaceSidebarVisible(false);
+        }
         mapPane.requestFocus();
     }
 
     private void deactivateQuickObjectSearch() {
-        quickObjectSearchActive = false;
         lastShiftPressNanos = 0;
+        if (objectSearchOpenedSidebar || hiddenSidebarSections.contains(OBJECT_LIST_SECTION)) {
+            finishQuickObjectSearch();
+            return;
+        }
+        quickObjectSearchActive = false;
         mapPane.requestFocus();
     }
 
-    private boolean isInsideObjectListSection(Node node) {
+    private boolean isInside(Node node, Node ancestor) {
         Node current = node;
         while (current != null) {
-            if (current == objectListSection) {
+            if (current == ancestor) {
                 return true;
             }
             current = current.getParent();
@@ -1733,16 +1747,27 @@ public class PlaaniseppApp extends Application {
 
     private void toggleSidebar() {
         if (workspaceSplit == null) return;
-        if (workspaceSplit.getItems().contains(workspaceSidebar)) {
-            sidebarWidth = workspaceSidebar.getWidth();
-            workspaceSplit.getItems().remove(workspaceSidebar);
-            sidebarToggle.setText("Näita külgpaneeli");
-        } else {
+        boolean showSidebar = !workspaceSplit.getItems().contains(workspaceSidebar);
+        if (quickObjectSearchActive) {
+            deactivateQuickObjectSearch();
+        }
+        setWorkspaceSidebarVisible(showSidebar);
+        sidebarToggle.requestFocus();
+    }
+
+    private void setWorkspaceSidebarVisible(boolean visible) {
+        if (visible == workspaceSplit.getItems().contains(workspaceSidebar)) {
+            return;
+        }
+        if (visible) {
             workspaceSplit.getItems().addFirst(workspaceSidebar);
             workspaceSplit.setDividerPositions(sidebarWidth / workspaceSplit.getWidth());
             sidebarToggle.setText("Peida külgpaneel");
+        } else {
+            sidebarWidth = workspaceSidebar.getWidth();
+            workspaceSplit.getItems().remove(workspaceSidebar);
+            sidebarToggle.setText("Näita külgpaneeli");
         }
-        sidebarToggle.requestFocus();
     }
 
     private ToolBar createToolbar() {
@@ -2180,6 +2205,11 @@ public class PlaaniseppApp extends Application {
         sidebar.getStyleClass().add("sidebar");
         UiTheme.install(sidebar);
         objectListSection = collapsibleSection(OBJECT_LIST_SECTION, "Objektid", createObjectListPanel(), true);
+        objectListSection.getContent().visibleProperty().addListener((observable, oldValue, visible) -> {
+            if (visible && quickObjectSearchActive) {
+                Platform.runLater(this::focusQuickObjectSearch);
+            }
+        });
         TitledPane checklistSection = collapsibleSection(
                 CHECKLIST_SECTION, "Checklist", createChecklistPanel(), false
         );
@@ -5364,8 +5394,9 @@ public class PlaaniseppApp extends Application {
         if (pane == null) {
             return;
         }
-        boolean visible = !hiddenSidebarSections.contains(stateKey)
-                && !(SUMMARY_SECTION.equals(stateKey) && organizerView);
+        boolean visible = (OBJECT_LIST_SECTION.equals(stateKey) && quickObjectSearchActive)
+                || (!hiddenSidebarSections.contains(stateKey)
+                && !(SUMMARY_SECTION.equals(stateKey) && organizerView));
         setSectionVisible(pane, visible);
     }
 
