@@ -40,9 +40,51 @@ final class GoogleDrivePlanImport {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     Path importPlan(Path configuration, Consumer<URI> openBrowser) throws IOException, InterruptedException {
+        Authorization access = authorize(configuration, openBrowser, null);
+        String token = access.token();
+        String file = "files/" + access.selectedId();
+        JsonNode metadata = readJson(get(file + "?" + form(Map.of("supportsAllDrives", "true", "fields",
+                "name,parents,size,sha256Checksum,appProperties,isAppAuthorized,capabilities(canDownload)")), token));
+        if (!metadata.path("name").asText().toLowerCase(Locale.ROOT).endsWith(".pplan")
+                || !metadata.path("isAppAuthorized").asBoolean()
+                || !metadata.path("capabilities").path("canDownload").asBoolean()) {
+            throw new IOException("Vali allalaadimiseks lubatud .pplan fail.");
+        }
+        String parent = metadata.path("parents").path(0).asText("");
+        long size = metadata.path("size").asLong(-1);
+        if (parent.isBlank() || size <= 0 || size > MAX_DOWNLOAD_BYTES) {
+            throw new IOException("Failil puudub festivalikaust või selle suurus ei sobi importimiseks.");
+        }
+        byte[] bytes;
+        var response = http.send(get(file + "?alt=media&supportsAllDrives=true", token),
+                HttpResponse.BodyHandlers.ofInputStream());
+        try (var input = response.body()) {
+            checkStatus(response.statusCode());
+            bytes = input.readNBytes((int) size + 1);
+        }
+        String digest = HexFormat.of().formatHex(hash(bytes));
+        if (bytes.length != size || !digest.equals(metadata.path("sha256Checksum").asText(digest))) {
+            throw new IOException("Allalaaditud plaan ei vasta Drive’is kontrollitud versioonile.");
+        }
+        JsonNode properties = metadata.path("appProperties");
+        // A Picker import is scoped to the selected file and its immediate parent.
+        var revision = new CloudPlanRevision(access.clientId(), access.account(), parent, parent,
+                access.selectedId(), properties.path("pplan.planId").asText(access.selectedId()),
+                properties.path("pplan.revisionId").asText(access.selectedId()),
+                properties.path("pplan.baseFileId").asText(""), digest, Instant.now());
+        return LocalPlanWorkingCopyRepository.openDefault()
+                .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), revision).localFile();
+    }
+
+    Authorization authorize(Path configuration, Consumer<URI> openBrowser, CloudPlanRevision source)
+            throws IOException, InterruptedException {
         JsonNode client = json.readTree(configuration.toFile()).path("installed");
         String clientId = required(client, "client_id");
         String clientSecret = required(client, "client_secret");
+        if (source != null && !source.connectionId().equals(clientId)) {
+            throw new IOException("Vali sama Google’i kliendi seadistus, millega see plaan imporditi.");
+        }
+        var parameters = new HashMap<String, String>();
         String verifier = randomToken();
         String state = randomToken();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -76,10 +118,15 @@ final class GoogleDrivePlanImport {
         Selection picked;
         try {
             server.start();
-            openBrowser.accept(URI.create("https://accounts.google.com/o/oauth2/v2/auth?" + form(Map.of(
-                    "client_id", clientId, "redirect_uri", redirect, "response_type", "code",
+            parameters.putAll(Map.of("client_id", clientId, "redirect_uri", redirect, "response_type", "code",
                     "scope", SCOPE, "state", state, "code_challenge", base64(hash(verifier.getBytes(StandardCharsets.US_ASCII))),
-                    "code_challenge_method", "S256", "prompt", "consent select_account", "trigger_onepick", "true"))));
+                    "code_challenge_method", "S256", "prompt", "consent select_account", "trigger_onepick", "true"));
+            if (source != null) {
+                parameters.put("allow_folder_selection", "true");
+                parameters.put("mimetypes", "application/vnd.google-apps.folder");
+                parameters.put("file_ids", source.festivalFolderId());
+            }
+            openBrowser.accept(URI.create("https://accounts.google.com/o/oauth2/v2/auth?" + form(parameters)));
             picked = selection.get(5, TimeUnit.MINUTES);
         } catch (TimeoutException exception) {
             throw new IOException("Google’i failivaliku aeg sai täis.");
@@ -95,47 +142,28 @@ final class GoogleDrivePlanImport {
                         "client_secret", clientSecret, "redirect_uri", redirect, "code", picked.code(),
                         "code_verifier", verifier, "grant_type", "authorization_code")))).build();
         String token = required(readJson(tokenRequest), "access_token");
-        String file = "files/" + picked.fileId();
-        JsonNode metadata = readJson(get(file + "?" + form(Map.of("supportsAllDrives", "true", "fields",
-                "name,parents,size,sha256Checksum,appProperties,isAppAuthorized,capabilities(canDownload)")), token));
-        if (!metadata.path("name").asText().toLowerCase(Locale.ROOT).endsWith(".pplan")
-                || !metadata.path("isAppAuthorized").asBoolean()
-                || !metadata.path("capabilities").path("canDownload").asBoolean()) {
-            throw new IOException("Vali allalaadimiseks lubatud .pplan fail.");
-        }
-        String parent = metadata.path("parents").path(0).asText("");
-        long size = metadata.path("size").asLong(-1);
-        if (parent.isBlank() || size <= 0 || size > MAX_DOWNLOAD_BYTES) {
-            throw new IOException("Failil puudub festivalikaust või selle suurus ei sobi importimiseks.");
-        }
+
         JsonNode user = readJson(get("about?fields=user(permissionId)", token)).path("user");
-        byte[] bytes;
-        var response = http.send(get(file + "?alt=media&supportsAllDrives=true", token),
-                HttpResponse.BodyHandlers.ofInputStream());
-        try (var input = response.body()) {
-            checkStatus(response.statusCode());
-            bytes = input.readNBytes((int) size + 1);
+        String account = required(user, "permissionId");
+        if (source != null && (!source.festivalFolderId().equals(picked.fileId()) || !source.accountSub().equals(account))) {
+            throw new IOException("Vali plaani algne festivalikaust ja sama Google’i konto, millega plaan imporditi.");
         }
-        String digest = HexFormat.of().formatHex(hash(bytes));
-        if (bytes.length != size || !digest.equals(metadata.path("sha256Checksum").asText(digest))) {
-            throw new IOException("Allalaaditud plaan ei vasta Drive’is kontrollitud versioonile.");
-        }
-        JsonNode properties = metadata.path("appProperties");
-        // A Picker import is scoped to the selected file and its immediate parent.
-        var revision = new CloudPlanRevision(clientId, required(user, "permissionId"), parent, parent,
-                picked.fileId(), properties.path("pplan.planId").asText(picked.fileId()),
-                properties.path("pplan.revisionId").asText(picked.fileId()),
-                properties.path("pplan.baseFileId").asText(""), digest, Instant.now());
-        return LocalPlanWorkingCopyRepository.openDefault()
-                .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), revision).localFile();
+        return new Authorization(clientId, account, token, picked.fileId());
     }
 
-    private HttpRequest get(String path, String token) {
+    record Authorization(String clientId, String account, String token, String selectedId) {
+        @Override
+        public String toString() {
+            return "Google Drive authorization";
+        }
+    }
+
+    HttpRequest get(String path, String token) {
         return HttpRequest.newBuilder(URI.create(DRIVE + path)).timeout(REQUEST_TIMEOUT)
                 .header("Authorization", "Bearer " + token).build();
     }
 
-    private JsonNode readJson(HttpRequest request) throws IOException, InterruptedException {
+    JsonNode readJson(HttpRequest request) throws IOException, InterruptedException {
         var response = http.send(request, HttpResponse.BodyHandlers.ofString());
         checkStatus(response.statusCode());
         return json.readTree(response.body());

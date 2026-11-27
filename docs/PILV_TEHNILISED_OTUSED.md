@@ -224,7 +224,7 @@ Kasutaja kinnitas, et töölauarakenduses sobib brauseri Pickeriga plaanifaili v
 
 Järgmine töölaua ülesanne on ühendada olemasolev töökoopiate register Google Pickeri ja Drive’i adapteriga. Alustada tuleb „Ava Google Drive’ist” voost, mis valib plaani süsteemibrauseris, laadib faili alla ja avab selle püsiva kohaliku töökoopiana. Seejärel lisada „Saada pilve” koos REV-1 metaandmete, faili loomise järgse kontrolli ja turvalise kordusega. Kui sihtfestivalikaustale pole rakendusel kirjutamisõigust, tuleb korraldajal see eraldi Pickeris lubada. Versiooniajaloo täielikkust ei eeldata nähtavuskatseta.
 
-Töölaua esimene import on lisatud menüüsse **Fail → Ava Google Drive’ist…**. Vali Google Cloudist alla laaditud Desktop app tüüpi OAuthi JSON-fail ja seejärel süsteemibrauseris soovitud `.pplan`. Rakendus talletab töökoopia olemasolevas kohalikus registris ja avab selle tavalise plaanina. OAuthi ligipääsutoken elab ühe imporditoimingu ajal mälus. Google Drive’i kasutajat eristatakse selle teenuse püsiva `permissionId` järgi. „Saada pilve” ja kogu impordivoo käsitsi läbimine töölauarakenduses on veel ees.
+Töölaua esimene import on lisatud menüüsse **Fail → Ava Google Drive’ist…**. Vali Google Cloudist alla laaditud Desktop app tüüpi OAuthi JSON-fail ja seejärel süsteemibrauseris soovitud `.pplan`. Rakendus talletab töökoopia olemasolevas kohalikus registris ja avab selle tavalise plaanina. OAuthi ligipääsutoken elab ühe imporditoimingu ajal mälus. Google Drive’i kasutajat eristatakse selle teenuse püsiva `permissionId` järgi. Kasutaja kinnitas hiljem, et imporditud plaan avanes töölauarakenduses.
 
 ## 11. Festivali plaaniloend ja avamine veebist Plaaniseppa
 
@@ -235,3 +235,8 @@ Tiimi ühine festivaliloend kasutab portaali kataloogi. Korraldaja lisab plaani 
 Õigustega veebivaates lisada „Ava Plaanisepas”. Töölauarakendus registreerib toetatud operatsioonisüsteemides avamislingi, mis kannab läbipaistmatut plaani ID-d. Rakendus kontrollib tiimi õigust oma sisselogitud seansis ning lahendab ID tööfaili revisjoniks. Link ei sisalda OAuthi tokenit, suvalist allalaadimisaadressi ega kohalikku failiteed. Olemasoleva loaga avatakse plaan otse. Kui sama plaani töökoopias on kohalikud muudatused, pakutakse selle avamist ja uusima pilveversiooni eraldi avamist. Pärast muutmist saadab „Saada pilve” uue REV-1 faili. Veebivaate uuendamiseks kasutatakse eraldi avaldamistoimingut.
 
 Esmane teostusjärjekord: püsivad töökoopiad ja Drive'i pilvesalvestus → konto järgi filtreeritud plaaniloend ning otsene avamine pärast ühekordset luba → jagatud festivali kataloog → avamislink veebist. Töölaua kataloog peab saama näidata ka tiimi tööplaane, mille veebivaade pole veel avaldatud.
+
+
+**Töölaua pilvesaatmine.** Menüükäsk „Fail → Saada pilve…” salvestab esmalt avatud töökoopia muutused. Seejärel kinnitab korraldaja brauseris algse festivalikausta sama Google’i kontoga, millega fail imporditi. Rakendus kontrollib kausta kirjutamisõigust ja lähtefaili räsi ning loob uue muutumatu REV-1 faili. Enne kirjutamist talletatakse kohalik saatmisolek ja saadetav fail. Kordus kasutab sama Drive’i faili ID-d ning kinnitab sisu, kausta ja versiooni metaandmed enne kohaliku alusversiooni uuendamist.
+
+Praegune töölauavoog kasutab ühes päringus multipart üleslaadimist. Suure faili resumable upload, täieliku versiooniajaloo kuvamine ja kahe konto konfliktivaade jäävad järgmistesse etappidesse. Töölauast saadetud pärisfaili käsitsi katse on veel teha.

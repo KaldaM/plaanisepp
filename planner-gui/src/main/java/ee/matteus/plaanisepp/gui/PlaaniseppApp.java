@@ -1085,6 +1085,9 @@ public class PlaaniseppApp extends Application {
         savePlanItem.setAccelerator(new KeyCodeCombination(KeyCode.S, KeyCombination.CONTROL_DOWN));
         savePlanItem.setOnAction(event -> savePlan());
 
+        MenuItem uploadDrivePlanItem = new MenuItem("Saada pilve…");
+        uploadDrivePlanItem.setOnAction(event -> uploadDrivePlan());
+
         MenuItem savePlanAsItem = new MenuItem("Salvesta kui…");
         savePlanAsItem.setAccelerator(new KeyCodeCombination(
                 KeyCode.S,
@@ -1123,6 +1126,7 @@ public class PlaaniseppApp extends Application {
                 new SeparatorMenuItem(),
                 savePlanItem,
                 savePlanAsItem,
+                uploadDrivePlanItem,
                 new SeparatorMenuItem(),
                 exportMenu,
                 exportWebItem,
@@ -15154,11 +15158,62 @@ public class PlaaniseppApp extends Application {
         openPlanFile(selectedFile.get());
     }
 
-    private void openDrivePlan(MenuItem menuItem) {
+    private File chooseGoogleConfiguration() {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Vali Google’i töölauakliendi JSON-fail");
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Google OAuth JSON", "*.json"));
-        File configuration = chooser.showOpenDialog(stage);
+        return chooser.showOpenDialog(stage);
+    }
+
+    private void uploadDrivePlan() {
+        File local = planFileSession.currentFile();
+        if (local == null || !local.toPath().toAbsolutePath().normalize()
+                .startsWith(LocalPlanWorkingCopyRepository.defaultDirectory().resolve("plans"))) {
+            showInformation("Saada pilve", "Ava esmalt Google Drive’ist imporditud töökoopia.");
+            return;
+        }
+        if (planDocumentState.hasUnsavedChanges() && !savePlan()) {
+            return;
+        }
+        File configuration = chooseGoogleConfiguration();
+        if (configuration == null) {
+            return;
+        }
+        Path file = local.toPath().toAbsolutePath().normalize();
+        String planName = plan.name();
+        var task = new javafx.concurrent.Task<GoogleDrivePlanUpload.Outcome>() {
+            @Override
+            protected GoogleDrivePlanUpload.Outcome call() throws IOException, InterruptedException {
+                return new GoogleDrivePlanUpload().upload(file, planName, configuration.toPath(),
+                        uri -> getHostServices().showDocument(uri.toString()));
+            }
+        };
+        Alert progress = UiTheme.dialog(new Alert(Alert.AlertType.INFORMATION, "", ButtonType.CANCEL));
+        progress.initOwner(stage);
+        progress.setTitle("Google Drive");
+        progress.setHeaderText("Kinnita brauseris plaani festivalikaust");
+        progress.setContentText("Kasutame sama Google’i kontot ja salvestame uue versiooni algfaili kõrvale.");
+        progress.setOnCloseRequest(event -> task.cancel());
+        task.setOnSucceeded(event -> {
+            progress.close();
+            String message = switch (task.getValue()) {
+                case SENT -> "Uus versioon on salvestatud Drive’i festivalikausta.";
+                case ALREADY_CURRENT -> "See töökoopia vastab juba pilves olevale versioonile.";
+                case OLDER_SNAPSHOT_SENT -> "Pooleli jäänud versioon kinnitati. Uuemate muudatuste saatmiseks vajuta uuesti „Saada pilve”.";
+            };
+            showInformation("Google Drive", message);
+        });
+        task.setOnFailed(event -> {
+            progress.close();
+            showError("Pilve saatmine ebaõnnestus", task.getException().getMessage());
+        });
+        task.setOnCancelled(event -> progress.close());
+        progress.setOnShown(event -> Thread.ofVirtual().name("google-drive-upload").start(task));
+        progress.showAndWait();
+    }
+
+    private void openDrivePlan(MenuItem menuItem) {
+        File configuration = chooseGoogleConfiguration();
         if (configuration == null) {
             return;
         }

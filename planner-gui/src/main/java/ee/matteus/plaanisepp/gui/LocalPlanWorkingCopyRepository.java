@@ -137,6 +137,18 @@ final class LocalPlanWorkingCopyRepository {
         return workingCopy;
     }
 
+    void confirmUpload(WorkingCopy copy, CloudPlanRevision revision) throws IOException {
+        requireKnown(copy);
+        WorkingCopy updated = new WorkingCopy(copy.id(), copy.localFile(), revision, false);
+        replace(updated);
+        try {
+            writeRegistry();
+        } catch (IOException exception) {
+            replace(copy);
+            throw exception;
+        }
+    }
+
     private boolean requiresBaseMap(Path file) throws IOException {
         EventPlan plan;
         try {

@@ -1,0 +1,38 @@
+package ee.matteus.plaanisepp.gui;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class GoogleDrivePlanUploadTest {
+    @Test
+    void retryOnlyAcceptsTheExactStoredRevision() throws Exception {
+        var json = new ObjectMapper();
+        var staged = new GoogleDrivePlanUpload.Pending("new-id", "plan-id", "revision-id",
+                "base-id", "attempt-id", "1".repeat(64), 42, "Test.pplan");
+        var recovered = json.readValue(json.writeValueAsBytes(staged), GoogleDrivePlanUpload.Pending.class);
+        assertEquals(staged, recovered);
+
+        var stored = json.createObjectNode()
+                .put("id", "new-id").put("size", "42").put("trashed", false)
+                .put("sha256Checksum", "1".repeat(64));
+        stored.putArray("parents").add("festival-id");
+        stored.set("appProperties", json.valueToTree(recovered.properties()));
+        assertTrue(recovered.matches(stored, "festival-id"));
+        assertFalse(recovered.matches(stored, "another-festival"));
+
+        var wrongProperties = new java.util.HashMap<>(recovered.properties());
+        wrongProperties.put("pplan.operationId", "another-attempt");
+        stored.set("appProperties", json.valueToTree(Map.copyOf(wrongProperties)));
+        assertFalse(recovered.matches(stored, "festival-id"));
+
+        stored.set("appProperties", json.valueToTree(recovered.properties()));
+        stored.put("sha256Checksum", "2".repeat(64));
+        assertFalse(recovered.matches(stored, "festival-id"));
+    }
+}
