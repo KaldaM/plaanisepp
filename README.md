@@ -4,6 +4,8 @@ Plaanisepp on kaardipõhine töölauarakendus sündmusala, inventari ja elektriv
 
 Rakendus on alguse saanud pannkoogihommiku planeerimise vajadusest, kuid seda arendatakse üldisemaks eri tüüpi sündmuste töövahendiks. Tegemist on aktiivselt arendatava prototüübiga, mille kasutusmugavust kontrollitakse päris ürituste plaanidel.
 
+**[Laadi alla Plaanisepp](https://github.com/KaldaM/plaanisepp/releases/latest)** · [Paigaldusjuhend](#paigaldamine-tavakasutajale)
+
 ## Milleks seda kasutada saab?
 
 - valida olemasolev aluskaart, laadida oma pilt või määrata ala Maa- ja Ruumiameti päriskaardilt;
@@ -19,7 +21,7 @@ Rakendus on alguse saanud pannkoogihommiku planeerimise vajadusest, kuid seda ar
 
 ## Kuidas alustada?
 
-1. Paigalda Plaanisepp GitHubi [Releases](https://github.com/KaldaM/plaanisepp/releases) lehelt või käivita see arenduskeskkonnast.
+1. Paigalda Plaanisepp [paigaldusjuhendi](#paigaldamine-tavakasutajale) järgi või käivita see arenduskeskkonnast.
 2. Käivitamisel vali olemasolev plaan või loo uus. Uue plaani dialoogis määra nimi, vajaduse korral festival või sündmus ning aluskaart.
 3. Vali tööriistaribalt objekti tüüp, vajuta **Lisa** ja klõpsa soovitud asukohal. Alade, joonte ja aiaridade puhul lisa punktid järjest.
 4. Vali objekt kaardil või külgpaneeli jaotisest **Objektid**. Objekti andmeid saab muuta jaotises **Valitud objekt** või objekti paremklõpsumenüüst.
@@ -54,21 +56,27 @@ Rakendus avab ka vanemad versioonita ning varasemad `.pplan` vormingud. Vana fai
 
 ## Paigaldamine tavakasutajale
 
-GitHub Release sisaldab Windowsi EXE-paigaldajat, Fedora RPM-i, Linuxi iseseisva rakenduse arhiivi ja `SHA256SUMS` kontrollsummasid. Pakendid sisaldavad vajalikku Java runtime'i, mistõttu tavakasutaja ei pea paigaldama Javat, Gradle'it ega lähtekoodi.
+Ava [viimane väljalase](https://github.com/KaldaM/plaanisepp/releases/latest) ja vali jaotisest **Assets** oma süsteemi pakett. Java on Windowsi ja Linuxi pakettidega kaasas. GitHubi **Source code** arhiivid on mõeldud arendajatele. Avaldatud failide kontrollsummad on failis `SHA256SUMS`.
 
 ### Windows
 
-Windowsi paigaldaja seob `.pplan` failid Plaaniseppaga, lisab rakenduse Start-menüüsse ja paigaldab rakenduse koos Java runtime'iga.
+Laadi alla `Plaanisepp-<versioon>.exe`, ava see ja järgi paigaldaja juhiseid. Pärast paigaldamist leiad rakenduse Start-menüüst ning saad `.pplan` faile avada topeltklõpsuga.
+
+Praegune paigaldaja on allkirjastamata. Microsoft Edge võib allalaadimisel kuvada SmartScreeni teate „isn’t commonly downloaded” ja näidata väljaandjana „Unknown”. Kui annad hoiatusest teada, lisa brauseri nimi ja hoiatuse täpne tekst.
 
 ### Fedora Linux
 
-Fedora RPM-i saab paigaldada näiteks nii:
+Laadi alla `.rpm` fail ja käivita allalaadimiskaustas järgmine käsk. Näites on versiooni 0.9.0 failinimi. Muu versiooni puhul kasuta allalaaditud faili nime.
 
 ```bash
-sudo dnf install ./plaanisepp-<versioon>-1.x86_64.rpm
+sudo dnf install ./plaanisepp-0.9.0-4.x86_64.rpm
 ```
 
 Paigaldatud rakenduse saab eemaldada käsuga `sudo dnf remove plaanisepp`. `.pplan` faili saab avada failihalduris topeltklõpsuga.
+
+### Muu Linux (x86-64)
+
+Laadi alla arhiiv, mille nimi lõpeb `linux-x64.tar.gz`, paki see lahti ja käivita `plaanisepp/bin/plaanisepp`.
 
 ## Arendajale
 
