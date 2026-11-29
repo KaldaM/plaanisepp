@@ -355,6 +355,8 @@ public class PlaaniseppApp extends Application {
     private Label driveStatusLabel;
     private Button cancelDriveButton;
     private Thread driveWorker;
+    private File googleDriveConfiguration;
+    private final GoogleDrivePlanImport googleDrive = new GoogleDrivePlanImport();
     private long planStatusGeneration;
     private HBox selectionToolbar;
     private TextField toolbarName;
@@ -1082,6 +1084,16 @@ public class PlaaniseppApp extends Application {
         MenuItem openDrivePlanItem = new MenuItem("Ava Google Drive’ist…");
         openDrivePlanItem.setOnAction(event -> openDrivePlan());
 
+        MenuItem googleConfigurationItem = new MenuItem("Vali Google Drive’i seadistus…");
+        googleConfigurationItem.setOnAction(event -> {
+            if (driveWorker == null) {
+                selectGoogleConfiguration();
+            }
+        });
+
+        MenuItem drivePlansItem = new MenuItem("Pilveplaanid…");
+        drivePlansItem.setOnAction(event -> showDrivePlans());
+
         MenuItem recentPlansItem = new MenuItem("Hiljutised plaanid…");
         recentPlansItem.setOnAction(event -> showStartupPlanDialog());
 
@@ -1126,6 +1138,8 @@ public class PlaaniseppApp extends Application {
                 newPlanItem,
                 openPlanItem,
                 openDrivePlanItem,
+                drivePlansItem,
+                googleConfigurationItem,
                 recentPlansItem,
                 new SeparatorMenuItem(),
                 savePlanItem,
@@ -15183,10 +15197,19 @@ public class PlaaniseppApp extends Application {
     }
 
     private File chooseGoogleConfiguration() {
+        return googleDriveConfiguration != null && googleDriveConfiguration.isFile()
+                ? googleDriveConfiguration : selectGoogleConfiguration();
+    }
+
+    private File selectGoogleConfiguration() {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Vali Google’i töölauakliendi JSON-fail");
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Google OAuth JSON", "*.json"));
-        return chooser.showOpenDialog(stage);
+        File chosen = chooser.showOpenDialog(stage);
+        if (chosen != null) {
+            googleDriveConfiguration = chosen;
+        }
+        return chosen;
     }
 
     private void uploadDrivePlan() {
@@ -15211,12 +15234,18 @@ public class PlaaniseppApp extends Application {
         var task = new javafx.concurrent.Task<GoogleDrivePlanUpload.Outcome>() {
             @Override
             protected GoogleDrivePlanUpload.Outcome call() throws IOException, InterruptedException {
-                return new GoogleDrivePlanUpload().upload(file, planName, configuration.toPath(),
-                        uri -> getHostServices().showDocument(uri.toString()));
+                return new GoogleDrivePlanUpload(googleDrive).upload(file, planName, configuration.toPath(),
+                        uri -> {
+                            boolean picker = uri.getRawQuery().contains("trigger_onepick=true");
+                            Platform.runLater(() -> setDriveStatus(picker
+                                    ? "Google Drive: luba brauseris plaani festivalikaust."
+                                    : "Google Drive: kinnita brauseris plaaniga seotud konto.", false));
+                            getHostServices().showDocument(uri.toString());
+                        });
             }
         };
         long uploadGeneration = planStatusGeneration;
-        runDriveTask(task, "Google Drive: kinnita brauseris plaani festivalikaust.", outcome -> {
+        runDriveTask(task, "Saadan plaani Drive’i…", outcome -> {
             if (uploadGeneration != planStatusGeneration) {
                 driveStatusLabel.setVisible(false);
                 return;
@@ -15230,7 +15259,29 @@ public class PlaaniseppApp extends Application {
         });
     }
 
+    private void showDrivePlans() {
+        if (driveWorker != null) {
+            return;
+        }
+        try {
+            var repository = LocalPlanWorkingCopyRepository.openDefault();
+            DrivePlansDialog.show(stage, repository.workingCopies()).ifPresent(choice -> {
+                if (choice.fromDrive()) {
+                    openDrivePlan(choice.copy());
+                } else {
+                    openRecentPlan(choice.copy().localFile());
+                }
+            });
+        } catch (IOException | RuntimeException failure) {
+            showError("Pilveplaanide loendit ei õnnestunud avada", failure.getMessage());
+        }
+    }
+
     private void openDrivePlan() {
+        openDrivePlan(null);
+    }
+
+    private void openDrivePlan(LocalPlanWorkingCopyRepository.WorkingCopy copy) {
         if (driveWorker != null) {
             return;
         }
@@ -15242,11 +15293,16 @@ public class PlaaniseppApp extends Application {
         var task = new javafx.concurrent.Task<Path>() {
             @Override
             protected Path call() throws IOException, InterruptedException {
-                return new GoogleDrivePlanImport().importPlan(configuration.toPath(), uri ->
-                        getHostServices().showDocument(uri.toString()));
+                java.util.function.Consumer<java.net.URI> openBrowser = uri ->
+                        getHostServices().showDocument(uri.toString());
+                return copy == null
+                        ? googleDrive.importPlan(configuration.toPath(), openBrowser)
+                        : googleDrive.openRegisteredPlan(configuration.toPath(), openBrowser, copy);
             }
         };
-        runDriveTask(task, "Google Drive: vali brauseris .pplan fail.", path -> {
+        String message = copy == null ? "Google Drive: vali brauseris .pplan fail."
+                : "Google Drive: kinnita brauseris plaaniga seotud Google’i konto.";
+        runDriveTask(task, message, path -> {
             File imported = path.toFile();
             recentPlanFiles.remember(imported);
             driveStatusLabel.setVisible(false);

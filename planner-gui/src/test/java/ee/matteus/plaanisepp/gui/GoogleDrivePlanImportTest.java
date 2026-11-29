@@ -14,11 +14,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,10 +37,7 @@ class GoogleDrivePlanImportTest {
 
         IOException failure = assertThrows(IOException.class,
                 () -> new GoogleDrivePlanImport().importPlan(configuration, authorization -> {
-                    Map<String, String> parameters = Arrays.stream(authorization.getRawQuery().split("&"))
-                            .map(pair -> pair.split("=", 2))
-                            .collect(Collectors.toMap(pair -> pair[0],
-                                    pair -> URLDecoder.decode(pair[1], StandardCharsets.UTF_8)));
+                    Map<String, String> parameters = parameters(authorization);
                     assertEquals("accounts.google.com", authorization.getHost());
                     assertEquals("https://www.googleapis.com/auth/drive.file", parameters.get("scope"));
                     assertEquals("S256", parameters.get("code_challenge_method"));
@@ -51,6 +50,46 @@ class GoogleDrivePlanImportTest {
                 }));
 
         assertTrue(failure.getMessage().contains("katkestati"));
+    }
+
+    @Test
+    void openingRegisteredPlanOnlyRequestsSignIn() throws IOException {
+        Path configuration = Files.writeString(directory.resolve("client.json"),
+                """
+                {"installed":{"client_id":"example-client","client_secret":"unused-test-value"}}
+                """);
+        var revision = new CloudPlanRevision("example-client", "test-account", "root", "festival",
+                "registered-file", "plan", "revision", "", "0".repeat(64), Instant.EPOCH);
+        var copy = new LocalPlanWorkingCopyRepository.WorkingCopy(java.util.UUID.randomUUID(),
+                directory.resolve("registered.pplan"), revision, false);
+        IOException failure = assertThrows(IOException.class,
+                () -> new GoogleDrivePlanImport().openRegisteredPlan(configuration, authorization -> {
+                    var parameters = parameters(authorization);
+                    assertEquals("https://www.googleapis.com/auth/drive.file", parameters.get("scope"));
+                    assertFalse(parameters.containsKey("trigger_onepick"));
+                    assertFalse(parameters.containsKey("file_ids"));
+                    assertEquals(400, callbackStatus(parameters.get("redirect_uri")
+                            + "?state=" + parameters.get("state") + "&error=access_denied"));
+                }, copy));
+        assertTrue(failure.getMessage().contains("katkestati"));
+    }
+
+    @Test
+    void liveSessionIsReusedOnlyForItsClientAndAccount() {
+        Instant now = Instant.EPOCH;
+        var session = new GoogleDrivePlanImport.Authorization("client", "account", "unused-token", "file",
+                now.plusSeconds(300));
+        assertTrue(session.canReuse("client", "account", now));
+        assertFalse(session.canReuse("another-client", "account", now));
+        assertFalse(session.canReuse("client", "another-account", now));
+        assertFalse(session.canReuse("client", "account", now.plusSeconds(240)));
+    }
+
+    private static Map<String, String> parameters(URI authorization) {
+        return Arrays.stream(authorization.getRawQuery().split("&"))
+                .map(pair -> pair.split("=", 2))
+                .collect(Collectors.toMap(pair -> pair[0],
+                        pair -> URLDecoder.decode(pair[1], StandardCharsets.UTF_8)));
     }
 
     private static int callbackStatus(String url) {

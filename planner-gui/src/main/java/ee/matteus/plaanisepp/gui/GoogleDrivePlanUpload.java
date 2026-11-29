@@ -30,7 +30,11 @@ final class GoogleDrivePlanUpload {
     private static final String FILE_FIELDS =
             "supportsAllDrives=true&fields=id,parents,size,sha256Checksum,appProperties,trashed";
     private final ObjectMapper json = new ObjectMapper();
-    private final GoogleDrivePlanImport drive = new GoogleDrivePlanImport();
+    private final GoogleDrivePlanImport drive;
+
+    GoogleDrivePlanUpload(GoogleDrivePlanImport drive) {
+        this.drive = drive;
+    }
 
     enum Outcome { SENT, ALREADY_CURRENT, OLDER_SNAPSHOT_SENT }
 
@@ -71,11 +75,22 @@ final class GoogleDrivePlanUpload {
             throw new IOException("Pooleli jäänud pilvesaatmise andmed ei klapi töökoopia alusversiooniga.");
         }
 
-        var access = drive.authorize(configuration, openBrowser, source);
+        var access = drive.authorizeKnownPlan(configuration, openBrowser, source);
         String parent = source.festivalFolderId();
-        JsonNode folder = drive.readJson(drive.get("files/" + parent
-                + "?supportsAllDrives=true&fields=mimeType,trashed,capabilities(canAddChildren)", access.token()));
-        if (!folder.path("mimeType").asText().equals("application/vnd.google-apps.folder")
+        JsonNode folder = null;
+        try {
+            folder = readFestivalFolder(parent, access.token());
+        } catch (GoogleDrivePlanImport.DriveRequestException exception) {
+            if (exception.status() != 403 && exception.status() != 404) {
+                throw exception;
+            }
+        }
+        if (folder == null || !folder.path("isAppAuthorized").asBoolean()) {
+            access = drive.authorize(configuration, openBrowser, source);
+            folder = readFestivalFolder(parent, access.token());
+        }
+        if (!folder.path("isAppAuthorized").asBoolean()
+                || !folder.path("mimeType").asText().equals("application/vnd.google-apps.folder")
                 || folder.path("trashed").asBoolean()
                 || !folder.path("capabilities").path("canAddChildren").asBoolean()) {
             throw new IOException("Selle kontoga ei saa festivalikausta faile lisada.");
@@ -101,6 +116,14 @@ final class GoogleDrivePlanUpload {
                 pending.baseFileId(), pending.sha256(), Instant.now()));
         clearPending(journal, snapshot);
         return pending.sha256().equals(checksum(file)) ? Outcome.SENT : Outcome.OLDER_SNAPSHOT_SENT;
+    }
+
+    private JsonNode readFestivalFolder(String parent, String token) throws IOException, InterruptedException {
+        if (!parent.matches("[A-Za-z0-9_-]+")) {
+            throw new IOException("Registris olev festivalikausta ID ei ole korrektne.");
+        }
+        return drive.readJson(drive.get("files/" + parent
+                + "?supportsAllDrives=true&fields=mimeType,trashed,isAppAuthorized,capabilities(canAddChildren)", token));
     }
 
     private Pending stage(Path file, String name, Path journal, Path snapshot, CloudPlanRevision source, String token)

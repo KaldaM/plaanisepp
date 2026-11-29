@@ -3,6 +3,7 @@ package ee.matteus.plaanisepp.gui;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -13,6 +14,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -36,11 +38,22 @@ final class GoogleDrivePlanImport {
     private static final String SCOPE = "https://www.googleapis.com/auth/drive.file";
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(45);
     private static final int MAX_DOWNLOAD_BYTES = 110 * 1024 * 1024;
+    private Authorization session;
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     Path importPlan(Path configuration, Consumer<URI> openBrowser) throws IOException, InterruptedException {
-        Authorization access = authorize(configuration, openBrowser, null);
+        return download(authorize(configuration, openBrowser, null), null);
+    }
+
+    Path openRegisteredPlan(Path configuration, Consumer<URI> openBrowser,
+                            LocalPlanWorkingCopyRepository.WorkingCopy copy)
+            throws IOException, InterruptedException {
+        return download(authorizeKnownPlan(configuration, openBrowser, copy.cloudRevision()), copy);
+    }
+
+    private Path download(Authorization access, LocalPlanWorkingCopyRepository.WorkingCopy copy)
+            throws IOException, InterruptedException {
         String token = access.token();
         String file = "files/" + access.selectedId();
         JsonNode metadata = readJson(get(file + "?" + form(Map.of("supportsAllDrives", "true", "fields",
@@ -66,6 +79,19 @@ final class GoogleDrivePlanImport {
         if (bytes.length != size || !digest.equals(metadata.path("sha256Checksum").asText(digest))) {
             throw new IOException("Allalaaditud plaan ei vasta Drive’is kontrollitud versioonile.");
         }
+        if (copy != null) {
+            CloudPlanRevision expected = copy.cloudRevision();
+            if (!parent.equals(expected.festivalFolderId()) || !digest.equals(expected.sourceSha256())) {
+                throw new IOException("Drive’i versioon on pärast ühendamist muutunud. Ava fail uue impordina.");
+            }
+            if (Files.isRegularFile(copy.localFile())
+                    && matchesLocalCopy(copy.localFile(), bytes)) {
+                return copy.localFile();
+            }
+            return LocalPlanWorkingCopyRepository.openDefault()
+                    .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), expected).localFile();
+        }
+
         JsonNode properties = metadata.path("appProperties");
         // A Picker import is scoped to the selected file and its immediate parent.
         var revision = new CloudPlanRevision(access.clientId(), access.account(), parent, parent,
@@ -76,13 +102,43 @@ final class GoogleDrivePlanImport {
                 .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), revision).localFile();
     }
 
+    private static boolean matchesLocalCopy(Path file, byte[] contents) throws IOException {
+        if (Files.size(file) != contents.length) {
+            return false;
+        }
+        try (var input = new BufferedInputStream(Files.newInputStream(file))) {
+            for (byte value : contents) {
+                if (input.read() != Byte.toUnsignedInt(value)) {
+                    return false;
+                }
+            }
+            return input.read() == -1;
+        }
+    }
+
     Authorization authorize(Path configuration, Consumer<URI> openBrowser, CloudPlanRevision source)
             throws IOException, InterruptedException {
+        return authorize(configuration, openBrowser, source, true);
+    }
+
+    Authorization authorizeKnownPlan(Path configuration, Consumer<URI> openBrowser, CloudPlanRevision source)
+            throws IOException, InterruptedException {
+        return authorize(configuration, openBrowser, source, false);
+    }
+
+    private Authorization authorize(Path configuration, Consumer<URI> openBrowser, CloudPlanRevision source,
+                                    boolean usePicker) throws IOException, InterruptedException {
+        if (!usePicker && !source.fileId().matches("[A-Za-z0-9_-]+")) {
+            throw new IOException("Registris olev Drive’i faili ID ei ole korrektne.");
+        }
         JsonNode client = json.readTree(configuration.toFile()).path("installed");
         String clientId = required(client, "client_id");
         String clientSecret = required(client, "client_secret");
         if (source != null && !source.connectionId().equals(clientId)) {
             throw new IOException("Vali sama Google’i kliendi seadistus, millega see plaan imporditi.");
+        }
+        if (!usePicker && session != null && session.canReuse(clientId, source.accountSub(), Instant.now())) {
+            return new Authorization(clientId, session.account(), session.token(), source.fileId(), session.expiresAt());
         }
         var parameters = new HashMap<String, String>();
         String verifier = randomToken();
@@ -98,10 +154,10 @@ final class GoogleDrivePlanImport {
                         && state.equals(query.get("state"));
                 String code = query.getOrDefault("code", "");
                 String fileId = query.getOrDefault("picked_file_ids", "");
-                boolean selected = valid && !code.isBlank() && fileId.matches("[A-Za-z0-9_-]+");
+                boolean selected = valid && !code.isBlank() && (!usePicker || fileId.matches("[A-Za-z0-9_-]+"));
                 String message = selected
-                        ? "Fail valitud. Naase Plaaniseppa, et näha impordi tulemust."
-                        : "Faili valimist ei õnnestunud lõpetada.";
+                        ? "Google’i kinnitus vastu võetud. Naase Plaaniseppa."
+                        : "Google’i toimingut ei õnnestunud lõpetada.";
                 byte[] body = message.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=UTF-8");
                 exchange.getResponseHeaders().set("Cache-Control", "no-store");
@@ -109,9 +165,9 @@ final class GoogleDrivePlanImport {
                 exchange.sendResponseHeaders(selected ? 200 : 400, body.length);
                 exchange.getResponseBody().write(body);
                 if (selected) {
-                    selection.complete(new Selection(code, fileId));
+                    selection.complete(new Selection(code, usePicker ? fileId : source.fileId()));
                 } else if (valid) {
-                    selection.completeExceptionally(new IOException("Google’i failivalik katkestati."));
+                    selection.completeExceptionally(new IOException("Google’i toiming katkestati."));
                 }
             }
         });
@@ -120,8 +176,11 @@ final class GoogleDrivePlanImport {
             server.start();
             parameters.putAll(Map.of("client_id", clientId, "redirect_uri", redirect, "response_type", "code",
                     "scope", SCOPE, "state", state, "code_challenge", base64(hash(verifier.getBytes(StandardCharsets.US_ASCII))),
-                    "code_challenge_method", "S256", "prompt", "consent select_account", "trigger_onepick", "true"));
-            if (source != null) {
+                    "code_challenge_method", "S256", "prompt", usePicker ? "consent select_account" : "select_account"));
+            if (usePicker) {
+                parameters.put("trigger_onepick", "true");
+            }
+            if (usePicker && source != null) {
                 parameters.put("allow_folder_selection", "true");
                 parameters.put("mimetypes", "application/vnd.google-apps.folder");
                 parameters.put("file_ids", source.festivalFolderId());
@@ -129,7 +188,7 @@ final class GoogleDrivePlanImport {
             openBrowser.accept(URI.create("https://accounts.google.com/o/oauth2/v2/auth?" + form(parameters)));
             picked = selection.get(5, TimeUnit.MINUTES);
         } catch (TimeoutException exception) {
-            throw new IOException("Google’i failivaliku aeg sai täis.");
+            throw new IOException("Google’i toimingu aeg sai täis.");
         } catch (ExecutionException exception) {
             throw new IOException(exception.getCause().getMessage());
         } finally {
@@ -141,17 +200,28 @@ final class GoogleDrivePlanImport {
                 .POST(HttpRequest.BodyPublishers.ofString(form(Map.of("client_id", clientId,
                         "client_secret", clientSecret, "redirect_uri", redirect, "code", picked.code(),
                         "code_verifier", verifier, "grant_type", "authorization_code")))).build();
-        String token = required(readJson(tokenRequest), "access_token");
+        JsonNode credentials = readJson(tokenRequest);
+        String token = required(credentials, "access_token");
 
         JsonNode user = readJson(get("about?fields=user(permissionId)", token)).path("user");
         String account = required(user, "permissionId");
-        if (source != null && (!source.festivalFolderId().equals(picked.fileId()) || !source.accountSub().equals(account))) {
-            throw new IOException("Vali plaani algne festivalikaust ja sama Google’i konto, millega plaan imporditi.");
+        if (source != null && !source.accountSub().equals(account)) {
+            throw new IOException("Vali sama Google’i konto, millega plaan imporditi.");
         }
-        return new Authorization(clientId, account, token, picked.fileId());
+        if (usePicker && source != null && !source.festivalFolderId().equals(picked.fileId())) {
+            throw new IOException("Vali plaani algne festivalikaust.");
+        }
+        long lifetime = Math.clamp(credentials.path("expires_in").asLong(), 0, 3600);
+        session = new Authorization(clientId, account, token, picked.fileId(), Instant.now().plusSeconds(lifetime));
+        return session;
     }
 
-    record Authorization(String clientId, String account, String token, String selectedId) {
+    record Authorization(String clientId, String account, String token, String selectedId, Instant expiresAt) {
+        boolean canReuse(String expectedClient, String expectedAccount, Instant now) {
+            return clientId.equals(expectedClient) && account.equals(expectedAccount)
+                    && expiresAt.isAfter(now.plusSeconds(60));
+        }
+
         @Override
         public String toString() {
             return "Google Drive authorization";
@@ -169,9 +239,25 @@ final class GoogleDrivePlanImport {
         return json.readTree(response.body());
     }
 
-    private static void checkStatus(int status) throws IOException {
+    private void checkStatus(int status) throws IOException {
+        if (status == 401) {
+            session = null;
+        }
         if (status != 200) {
-            throw new IOException("Google’i päring ebaõnnestus (HTTP " + status + ").");
+            throw new DriveRequestException(status);
+        }
+    }
+
+    static final class DriveRequestException extends IOException {
+        private final int status;
+
+        DriveRequestException(int status) {
+            super("Google’i päring ebaõnnestus (HTTP " + status + ").");
+            this.status = status;
+        }
+
+        int status() {
+            return status;
         }
     }
 
