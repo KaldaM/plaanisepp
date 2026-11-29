@@ -352,6 +352,10 @@ public class PlaaniseppApp extends Application {
     private static final String EYE_ICON = "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
     private static final String LOCK_ICON = "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z";
     private Label saveStatusLabel;
+    private Label driveStatusLabel;
+    private Button cancelDriveButton;
+    private Thread driveWorker;
+    private long planStatusGeneration;
     private HBox selectionToolbar;
     private TextField toolbarName;
     private String toolbarObjectId;
@@ -1076,7 +1080,7 @@ public class PlaaniseppApp extends Application {
         openPlanItem.setOnAction(event -> openPlan());
 
         MenuItem openDrivePlanItem = new MenuItem("Ava Google Drive’ist…");
-        openDrivePlanItem.setOnAction(event -> openDrivePlan(openDrivePlanItem));
+        openDrivePlanItem.setOnAction(event -> openDrivePlan());
 
         MenuItem recentPlansItem = new MenuItem("Hiljutised plaanid…");
         recentPlansItem.setOnAction(event -> showStartupPlanDialog());
@@ -1898,7 +1902,23 @@ public class PlaaniseppApp extends Application {
     private HBox createStatusBar() {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox bar = new HBox(mapToolStatusLabel, spacer, planTitleLabel, saveStatusLabel);
+        driveStatusLabel = new Label();
+        driveStatusLabel.getStyleClass().add("save-status");
+        driveStatusLabel.setMaxWidth(430);
+        driveStatusLabel.managedProperty().bind(driveStatusLabel.visibleProperty());
+        driveStatusLabel.setVisible(false);
+        cancelDriveButton = new Button("Katkesta");
+        cancelDriveButton.managedProperty().bind(cancelDriveButton.visibleProperty());
+        cancelDriveButton.setVisible(false);
+        cancelDriveButton.setOnAction(event -> {
+            if (driveWorker != null) {
+                cancelDriveButton.setDisable(true);
+                setDriveStatus("Katkestan Drive’i toimingu…", false);
+                driveWorker.interrupt();
+            }
+        });
+        HBox bar = new HBox(mapToolStatusLabel, spacer, driveStatusLabel, cancelDriveButton,
+                planTitleLabel, saveStatusLabel);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("status-bar");
         UiTheme.install(bar);
@@ -6349,6 +6369,7 @@ public class PlaaniseppApp extends Application {
     }
 
     private void resetPlanViewState(boolean resetHistory) {
+        invalidateDriveResult();
         selectedObject = null;
         selectedCableConnectionId = null;
         selectedCableConnectionIds.clear();
@@ -6408,6 +6429,7 @@ public class PlaaniseppApp extends Application {
     }
 
     private void markDirty() {
+        invalidateDriveResult();
         planDragInProgress = false;
         planDragRecorded = false;
         planHistory.record(planSnapshotService.create(plan));
@@ -6423,6 +6445,7 @@ public class PlaaniseppApp extends Application {
     }
 
     private void recordPlanDragChange() {
+        invalidateDriveResult();
         PlanSnapshot snapshot = planSnapshotService.create(plan);
         if (!planDragInProgress || !planDragRecorded) {
             planHistory.record(snapshot);
@@ -6437,6 +6460,7 @@ public class PlaaniseppApp extends Application {
     }
 
     private void markClean() {
+        invalidateDriveResult();
         PlanSnapshot snapshot = planSnapshotService.create(plan);
         savedPlanSnapshot = snapshot;
         planHistory.replaceCurrent(snapshot);
@@ -15166,6 +15190,9 @@ public class PlaaniseppApp extends Application {
     }
 
     private void uploadDrivePlan() {
+        if (driveWorker != null) {
+            return;
+        }
         File local = planFileSession.currentFile();
         if (local == null || !local.toPath().toAbsolutePath().normalize()
                 .startsWith(LocalPlanWorkingCopyRepository.defaultDirectory().resolve("plans"))) {
@@ -15188,31 +15215,25 @@ public class PlaaniseppApp extends Application {
                         uri -> getHostServices().showDocument(uri.toString()));
             }
         };
-        Alert progress = UiTheme.dialog(new Alert(Alert.AlertType.INFORMATION, "", ButtonType.CANCEL));
-        progress.initOwner(stage);
-        progress.setTitle("Google Drive");
-        progress.setHeaderText("Kinnita brauseris plaani festivalikaust");
-        progress.setContentText("Kasutame sama Google’i kontot ja salvestame uue versiooni algfaili kõrvale.");
-        progress.setOnCloseRequest(event -> task.cancel());
-        task.setOnSucceeded(event -> {
-            progress.close();
-            String message = switch (task.getValue()) {
-                case SENT -> "Uus versioon on salvestatud Drive’i festivalikausta.";
-                case ALREADY_CURRENT -> "See töökoopia vastab juba pilves olevale versioonile.";
-                case OLDER_SNAPSHOT_SENT -> "Pooleli jäänud versioon kinnitati. Uuemate muudatuste saatmiseks vajuta uuesti „Saada pilve”.";
+        long uploadGeneration = planStatusGeneration;
+        runDriveTask(task, "Google Drive: kinnita brauseris plaani festivalikaust.", outcome -> {
+            if (uploadGeneration != planStatusGeneration) {
+                driveStatusLabel.setVisible(false);
+                return;
+            }
+            String message = switch (outcome) {
+                case SENT -> "Uus versioon on Drive’is salvestatud.";
+                case ALREADY_CURRENT -> "Töökoopia vastab pilveversioonile.";
+                case OLDER_SNAPSHOT_SENT -> "Eelmine versioon kinnitati. Uute muudatuste saatmiseks vali uuesti „Saada pilve”.";
             };
-            showInformation("Google Drive", message);
+            setDriveStatus(message, false);
         });
-        task.setOnFailed(event -> {
-            progress.close();
-            showError("Pilve saatmine ebaõnnestus", task.getException().getMessage());
-        });
-        task.setOnCancelled(event -> progress.close());
-        progress.setOnShown(event -> Thread.ofVirtual().name("google-drive-upload").start(task));
-        progress.showAndWait();
     }
 
-    private void openDrivePlan(MenuItem menuItem) {
+    private void openDrivePlan() {
+        if (driveWorker != null) {
+            return;
+        }
         File configuration = chooseGoogleConfiguration();
         if (configuration == null) {
             return;
@@ -15225,33 +15246,57 @@ public class PlaaniseppApp extends Application {
                         getHostServices().showDocument(uri.toString()));
             }
         };
-        Alert progress = UiTheme.dialog(new Alert(Alert.AlertType.INFORMATION, "", ButtonType.CANCEL));
-        progress.initOwner(stage);
-        progress.setTitle("Google Drive");
-        progress.setHeaderText("Vali brauseris .pplan fail");
-        progress.setContentText("Pärast valimist salvestab Plaanisepp plaani siia arvutisse töökoopiana.");
-        progress.setOnCloseRequest(event -> task.cancel());
-        menuItem.setDisable(true);
-        task.setOnSucceeded(event -> {
-            menuItem.setDisable(false);
-            progress.close();
-            if (confirmDiscardUnsavedChanges()) {
-                openPlanFile(task.getValue().toFile());
-            } else {
-                recentPlanFiles.remember(task.getValue().toFile());
+        runDriveTask(task, "Google Drive: vali brauseris .pplan fail.", path -> {
+            File imported = path.toFile();
+            recentPlanFiles.remember(imported);
+            driveStatusLabel.setVisible(false);
+            if (confirmDiscardUnsavedChanges() && openPlanFile(imported)) {
+                setDriveStatus("Drive’i töökoopia on arvutisse salvestatud.", false);
             }
         });
+    }
+
+    private <T> void runDriveTask(javafx.concurrent.Task<T> task, String message,
+                                  java.util.function.Consumer<T> onSuccess) {
+        setDriveStatus(message, false);
+        cancelDriveButton.setDisable(false);
+        cancelDriveButton.setVisible(true);
+        task.setOnSucceeded(event -> {
+            finishDriveTask();
+            onSuccess.accept(task.getValue());
+        });
         task.setOnFailed(event -> {
-            menuItem.setDisable(false);
-            progress.close();
-            showError("Drive’i plaani avamine ebaõnnestus", task.getException().getMessage());
+            finishDriveTask();
+            Throwable failure = task.getException();
+            if (failure instanceof InterruptedException) {
+                setDriveStatus("Drive’i toiming katkestati.", false);
+            } else {
+                String details = failure.getMessage();
+                setDriveStatus(details == null || details.isBlank()
+                        ? "Google Drive’i toiming ebaõnnestus." : details, true);
+            }
         });
-        task.setOnCancelled(event -> {
-            menuItem.setDisable(false);
-            progress.close();
-        });
-        progress.show();
-        Thread.ofVirtual().name("google-drive-import").start(task);
+        driveWorker = Thread.ofVirtual().name("google-drive").unstarted(task);
+        driveWorker.start();
+    }
+
+    private void finishDriveTask() {
+        driveWorker = null;
+        cancelDriveButton.setVisible(false);
+    }
+
+    private void invalidateDriveResult() {
+        planStatusGeneration++;
+        if (driveWorker == null && driveStatusLabel != null) {
+            driveStatusLabel.setVisible(false);
+        }
+    }
+
+    private void setDriveStatus(String message, boolean error) {
+        driveStatusLabel.setText(message);
+        driveStatusLabel.setTooltip(new Tooltip(message));
+        UiTheme.state(driveStatusLabel, "save-error", error);
+        driveStatusLabel.setVisible(true);
     }
 
     private void showStartupPlanDialog() {
