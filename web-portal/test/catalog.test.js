@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { SignJWT, generateKeyPair } from 'jose';
 import { createCatalog, verifyGoogleIdentity } from '../src/catalog.js';
 
-const migration = ['0001_catalog.sql', '0002_revision_history.sql', '0003_drive_revision_details.sql']
+const migration = ['0001_catalog.sql', '0002_revision_history.sql', '0003_drive_revision_details.sql', '0004_resolve_revision_conflicts.sql']
   .map(name => readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8')).join('\n');
 const fixtureHash = 'a'.repeat(64);
 const audience = 'test-client';
@@ -51,8 +51,8 @@ function fixture(t) {
     },
   };
   const app = createCatalog(async token => ({ subject: token, name: token === 'editor-a' ? 'Korraldaja A' : '' }));
-  return (path, user, body) => app.fetch(new Request('https://catalog.example' + path, {
-    method: body === undefined ? 'GET' : 'PUT',
+  return (path, user, body, method = body === undefined ? 'GET' : 'PUT') => app.fetch(new Request('https://catalog.example' + path, {
+    method,
     headers: {
       ...(user ? { Authorization: 'Bearer ' + user } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -143,6 +143,34 @@ test('history is limited to five additions, flags parallel heads and requires fe
   const listing = await (await request('/v1/festivals', 'reader')).json();
   assert.equal(listing.festivals[0].plans[0].revisions[0].driveModifiedBy, 'Drive’i muutja');
   assert.ok(Number.isFinite(Date.parse(revisions[1].recordedAt)));
+});
+
+test('only an editor can choose an active branch, and changing heads requires a fresh choice', async t => {
+  const request = fixture(t);
+  assert.equal((await request(festivalPath, 'editor-a', base)).status, 200);
+  const revisions = festivalPath + '/revisions';
+  const resolve = festivalPath + '/resolve';
+  assert.equal((await request(revisions, 'editor-a', left)).status, 200);
+  assert.equal((await request(revisions, 'editor-b', { ...left, driveFileId: 'right' })).status, 200);
+  const choice = { chosenFileId: 'left-file', expectedHeads: ['left-file', 'right'] };
+  assert.equal((await request(resolve, 'reader', choice, 'POST')).status, 404);
+  assert.equal((await request(revisions, 'editor-b', { ...left, driveFileId: 'late' })).status, 200);
+  assert.equal((await request(resolve, 'editor-a', choice, 'POST')).status, 409);
+
+  choice.expectedHeads.push('late');
+  assert.equal((await request(resolve, 'editor-a', choice, 'POST')).status, 200);
+  const listing = await (await request('/v1/festivals', 'reader')).json();
+  const [plan] = listing.festivals[0].plans;
+  assert.equal(plan.status, 'current');
+  assert.deepEqual(plan.revisions.map(r => r.driveFileId), ['left-file']);
+
+  const history = await (await request(revisions, 'reader')).json();
+  assert.deepEqual(history.revisions.map(r => r.driveFileId), ['late', 'right', 'left-file', 'base-file']);
+  assert.deepEqual(history.revisions.filter(r => r.head).map(r => r.driveFileId), ['left-file']);
+
+  assert.equal((await request(revisions, 'editor-b', { ...left, driveFileId: 'right-edit', baseFileId: 'right' })).status, 200);
+  const afterLateEdit = await (await request('/v1/festivals', 'reader')).json();
+  assert.equal(afterLateEdit.festivals[0].plans[0].status, 'conflict');
 });
 
 test('Google subjects require a signed, unexpired token for this OAuth client', async () => {

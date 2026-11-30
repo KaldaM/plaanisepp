@@ -1,5 +1,6 @@
 package ee.matteus.plaanisepp.gui;
 
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
@@ -24,7 +25,13 @@ final class SharedDriveCatalogDialog {
         var open = new ButtonType("Ava plaan", ButtonBar.ButtonData.OK_DONE);
         var register = new ButtonType("Lisa avatud plaan", ButtonBar.ButtonData.OTHER);
         var history = new ButtonType("Versiooniajalugu", ButtonBar.ButtonData.OTHER);
+        var resolve = new ButtonType("Jäta haru aktiivseks", ButtonBar.ButtonData.OTHER);
         dialog.getDialogPane().getButtonTypes().setAll(open, history, register, ButtonType.CANCEL);
+        if (listing.festivals().stream().anyMatch(festival ->
+                festival.editor() && festival.plans().stream().anyMatch(SharedDriveCatalog.PlanRef::conflict))) {
+            dialog.getDialogPane().getButtonTypes().add(2, resolve);
+        }
+        var resolveButton = dialog.getDialogPane().lookupButton(resolve);
 
         var root = new TreeItem<Row>();
         for (var festival : listing.festivals()) {
@@ -53,12 +60,16 @@ final class SharedDriveCatalogDialog {
             content.getChildren().addAll(new Label("Sellel kontol pole veel festivale. Kontotunnus haldurile"), subject);
         }
         dialog.getDialogPane().setContent(content);
+        sizeActionButtons(dialog);
         var selection = tree.getSelectionModel().selectedItemProperty();
         Runnable update = () -> {
             Row row = selection.get() == null ? null : selection.get().getValue();
             boolean planSelected = row != null && row.plan() != null;
             dialog.getDialogPane().lookupButton(open).setDisable(!planSelected);
             dialog.getDialogPane().lookupButton(history).setDisable(!planSelected);
+            if (resolveButton != null) {
+                resolveButton.setDisable(!planSelected || !row.plan().conflict() || !row.festival().editor());
+            }
             boolean canRegister = row != null && row.plan() == null
                     && row.festival().editor() && row.festival().folderId().equals(currentFolder);
             dialog.getDialogPane().lookupButton(register).setDisable(!canRegister);
@@ -77,9 +88,21 @@ final class SharedDriveCatalogDialog {
         dialog.setResultConverter(button -> {
             if (selection.get() == null || button == ButtonType.CANCEL) return null;
             Row row = selection.get().getValue();
-            return new Choice(row.festival(), row.plan(), button == register, button == history);
+            return new Choice(row.festival(), row.plan(), button == register, button == history, button == resolve);
         });
         return dialog.showAndWait();
+    }
+
+    private static void sizeActionButtons(Dialog<?> dialog) {
+        var pane = dialog.getDialogPane();
+        pane.getButtonTypes().forEach(type -> ButtonBar.setButtonUniformSize(pane.lookupButton(type), false));
+        pane.applyCss();
+        for (var type : pane.getButtonTypes()) {
+            var button = (Button) pane.lookupButton(type);
+            // Leave room for JavaFX's pixel rounding at fractional display scales.
+            button.setPrefWidth(button.prefWidth(-1) + 2);
+            button.setMinWidth(Button.USE_PREF_SIZE);
+        }
     }
 
     private static String registrationHelp(Row row, String currentFolder) {
@@ -103,7 +126,7 @@ final class SharedDriveCatalogDialog {
     }
 
     record Choice(SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan,
-                  boolean register, boolean history) {}
+                  boolean register, boolean history, boolean resolve) {}
 
     private record Row(String label, SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan) {
         @Override public String toString() {

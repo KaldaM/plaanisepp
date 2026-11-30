@@ -49,3 +49,7 @@ Kui Drive’i versioon on juba kinnitatud, kuid kataloog jäi ootele vaatajaõig
 **Versiooniajalugu.** Vali **Tiimi pilveplaanid → plaan → Versiooniajalugu**. Vaade eristab praegust seisu, konfliktiga harusid ja vanu versioone. Kuvatud aeg on kataloogi lisamise aeg. Lisaja nime kasutame siis, kui Google lisab selle allkirjastatud profiiliteabesse. Varasemate kirjete puuduvaid aegu ja nimesid ei oletata. Valitud revisjon avaneb uue kohaliku töökoopiana. Taastamine uue Drive’i revisjonina on järgmine etapp.
 
 Versiooniajaloo **Tagasi** viib valitud plaani juurde tiimi loendis. Loend ja ajalugu kuvavad kinnitatud Drive’i faili muutmisaja ja muutja nime, kui Drive need tagastab. Ühe konfliktiharu uuendamine jätab teised harud alles, seega püsib konflikti olek kuni teadliku lahendamiseni.
+
+**Konflikti lahendamine.** Tiimi loendis vali soovitud konfliktiharu ja vajuta **Jäta haru aktiivseks**. Kataloog võrdleb ekraanil nähtud harusid hetkeseisuga ja kinnitab valiku ainult siis, kui harude hulk pole vahepeal muutunud. Ülejäänud harud jäävad ajalukku ja Drive’i failid säilivad. Kui hiljem saadetakse mõne kõrvalejäetud haru põhjal uus versioon, võib kataloog kuvada uue konflikti.
+
+`POST /v1/festivals/{festivalId}/plans/{planId}/resolve` ootab välju `chosenFileId` ja `expectedHeads`. Ainult festivali toimetaja saab valiku kinnitada. Enne teenuse uuendamist tuleb rakendada uus migratsioon.

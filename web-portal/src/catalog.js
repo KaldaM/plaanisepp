@@ -85,10 +85,8 @@ async function listFestivals(db, subject) {
            r.drive_modified_at AS driveModifiedAt, r.drive_modified_by AS driveModifiedBy
       FROM festival_members m JOIN festivals f ON f.id = m.festival_id
       LEFT JOIN plans p ON p.festival_id = f.id
-      LEFT JOIN plan_revisions r ON r.plan_id = p.id AND NOT EXISTS (
-          SELECT 1 FROM plan_revisions child
-           WHERE child.plan_id = r.plan_id AND child.base_file_id = r.drive_file_id
-      )
+      LEFT JOIN catalog_active_heads h ON h.plan_id = p.id
+      LEFT JOIN plan_revisions r ON r.plan_id = h.plan_id AND r.drive_file_id = h.drive_file_id
      WHERE m.google_subject = ?
      ORDER BY f.name, f.id, p.name, p.id, r.drive_file_id
   `).bind(subject).all();
@@ -136,8 +134,8 @@ async function revisionHistory(db, subject, festivalId, planId) {
       SELECT r.rowid AS position, r.drive_file_id AS driveFileId, r.base_file_id AS baseFileId, r.sha256,
              r.recorded_at AS recordedAt, r.recorded_by_name AS recordedBy,
              r.drive_modified_at AS driveModifiedAt, r.drive_modified_by AS driveModifiedBy,
-             NOT EXISTS (SELECT 1 FROM plan_revisions child
-                          WHERE child.plan_id = r.plan_id AND child.base_file_id = r.drive_file_id) AS head
+             EXISTS (SELECT 1 FROM catalog_active_heads h
+                       WHERE h.plan_id = r.plan_id AND h.drive_file_id = r.drive_file_id) AS head
         FROM plans p JOIN festival_members m ON m.festival_id = p.festival_id
         JOIN plan_revisions r ON r.plan_id = p.id
        WHERE p.id = ? AND p.festival_id = ? AND m.google_subject = ?
@@ -213,14 +211,48 @@ async function appendRevision(db, { subject, name: recordedBy }, festivalId, pla
   return json({ driveFileId: body.driveFileId });
 }
 
+async function resolveConflict(db, subject, festivalId, planId, request) {
+  await editorFolder(db, festivalId, subject);
+  const body = await requestBody(request);
+  const { chosenFileId, expectedHeads } = body;
+  if (!Array.isArray(expectedHeads) || expectedHeads.length < 2 || expectedHeads.length > 64
+      || !expectedHeads.every(validId) || new Set(expectedHeads).size !== expectedHeads.length
+      || !expectedHeads.includes(chosenFileId)) {
+    throw new RequestError(400, 'invalid_resolution');
+  }
+
+  // Compare the full set and record the losing heads in one atomic statement.
+  const result = await db.prepare(`
+    WITH active AS MATERIALIZED (
+      SELECT h.drive_file_id
+        FROM catalog_active_heads h JOIN plans p ON p.id = h.plan_id
+       WHERE p.id = ? AND p.festival_id = ?
+    ), expected AS (SELECT value AS drive_file_id FROM json_each(?))
+    INSERT INTO plan_retired_heads (plan_id, retired_file_id, chosen_file_id, resolved_at)
+    SELECT ?, active.drive_file_id, ?, ? FROM active
+     WHERE active.drive_file_id <> ?
+       AND (SELECT COUNT(*) FROM active) = (SELECT COUNT(*) FROM expected)
+       AND NOT EXISTS (SELECT drive_file_id FROM active EXCEPT SELECT drive_file_id FROM expected)
+       AND EXISTS (SELECT 1 FROM festival_members
+                    WHERE festival_id = ? AND google_subject = ? AND role = 'editor')
+  `).bind(planId, festivalId, JSON.stringify(expectedHeads), planId, chosenFileId,
+    new Date().toISOString(), chosenFileId, festivalId, subject).run();
+  if ((result.meta?.changes ?? result.changes) !== expectedHeads.length - 1) {
+    throw new RequestError(409, 'heads_changed');
+  }
+  return json({ driveFileId: chosenFileId });
+}
+
 export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
   return {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
-      const match = path.match(/^\/v1\/festivals\/([A-Za-z0-9_-]{1,128})\/plans\/([A-Za-z0-9_-]{1,128})(\/revisions)?$/);
+      const match = path.match(/^\/v1\/festivals\/([A-Za-z0-9_-]{1,128})\/plans\/([A-Za-z0-9_-]{1,128})(\/revisions|\/resolve)?$/);
       const list = request.method === 'GET' && path === '/v1/festivals';
-      const history = request.method === 'GET' && match?.[3];
-      if (!list && !history && !(request.method === 'PUT' && match)) return json({ error: 'not_found' }, 404);
+      const history = request.method === 'GET' && match?.[3] === '/revisions';
+      const resolve = request.method === 'POST' && match?.[3] === '/resolve';
+      const write = request.method === 'PUT' && match && match[3] !== '/resolve';
+      if (!list && !history && !resolve && !write) return json({ error: 'not_found' }, 404);
       const token = request.headers.get('Authorization')?.match(/^Bearer ([\w.-]{1,4096})$/)?.[1];
       if (!token) return json({ error: 'sign_in_required' }, 401);
       if (!env.GOOGLE_CLIENT_ID || !env.CATALOG) return json({ error: 'catalog_unavailable' }, 503);
@@ -234,6 +266,7 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
         if (list) return json(await listFestivals(env.CATALOG, identity.subject));
         const [, festivalId, planId, revision] = match;
         if (history) return await revisionHistory(env.CATALOG, identity.subject, festivalId, planId);
+        if (resolve) return await resolveConflict(env.CATALOG, identity.subject, festivalId, planId, request);
         return revision
           ? await appendRevision(env.CATALOG, identity, festivalId, planId, request)
           : await registerPlan(env.CATALOG, identity, festivalId, planId, request);

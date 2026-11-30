@@ -15485,12 +15485,46 @@ public class PlaaniseppApp extends Application {
                     };
                     runDriveTask(register, "Lisan Drive’i versiooni kataloogi…",
                             ignored -> setDriveStatus("Plaan lisati festivali kataloogi.", false));
+                } else if (choice.resolve()) {
+                    resolveDriveConflict(catalog, choice, configuration, openBrowser);
                 } else if (choice.history()) {
                     showDriveRevisionHistory(catalog, choice, configuration, openBrowser);
                 } else if (choice.plan() != null) {
                     openCatalogRevision(choice.plan(), configuration, openBrowser);
                 }
             });
+        });
+    }
+
+    private void resolveDriveConflict(SharedDriveCatalog catalog, SharedDriveCatalogDialog.Choice choice,
+                                      File configuration, java.util.function.Consumer<java.net.URI> openBrowser) {
+        var confirmation = UiTheme.dialog(new Alert(Alert.AlertType.CONFIRMATION));
+        confirmation.initOwner(stage);
+        confirmation.setTitle("Lahenda versioonikonflikt");
+        confirmation.setHeaderText("Jäta see haru aktiivseks");
+        String id = choice.plan().fileId();
+        Label message = new Label(choice.plan().name() + " · haru " + id.substring(Math.max(0, id.length() - 8))
+                + "\n" + choice.plan().details().description()
+                + "\n\nTiimi loend avab edaspidi selle haru. Teised harud jäävad versiooniajalukku.");
+        message.setWrapText(true);
+        message.setMinHeight(Region.USE_PREF_SIZE);
+        confirmation.getDialogPane().setContent(message);
+        confirmation.getDialogPane().setPrefWidth(420);
+        if (confirmation.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+            showSharedDriveCatalog(choice.plan());
+            return;
+        }
+        var task = new javafx.concurrent.Task<Void>() {
+            @Override
+            protected Void call() throws IOException, InterruptedException {
+                String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
+                catalog.resolveConflict(token, choice.festival(), choice.plan());
+                return null;
+            }
+        };
+        runDriveTask(task, "Uuendan tiimi kataloogis aktiivset haru…", ignored -> {
+            setDriveStatus("Konflikt lahendatud. Teised harud on versiooniajaloos.", false);
+            showSharedDriveCatalog(choice.plan());
         });
     }
 

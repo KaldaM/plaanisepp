@@ -79,6 +79,17 @@ final class SharedDriveCatalog {
         return List.copyOf(revisions);
     }
 
+    void resolveConflict(String token, Festival festival, PlanRef chosen) throws IOException, InterruptedException {
+        List<String> heads = festival.plans().stream().filter(plan -> plan.planId().equals(chosen.planId()))
+                .map(PlanRef::fileId).distinct().toList();
+        if (!festival.editor() || heads.size() < 2 || !heads.contains(chosen.fileId())) {
+            throw new IOException("Aktiivse haru valimiseks on vaja avada konfliktne plaan toimetajana.");
+        }
+        String body = json.writeValueAsString(Map.of("chosenFileId", chosen.fileId(), "expectedHeads", heads));
+        send(request("/v1/festivals/" + festival.id() + "/plans/" + chosen.planId() + "/resolve", token)
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build());
+    }
+
     void register(String token, Festival festival, String name, CloudPlanRevision source, DriveRevisionDetails details)
             throws IOException, InterruptedException {
         if (!festival.editor() || !festival.folderId().equals(source.festivalFolderId())) {
@@ -129,7 +140,9 @@ final class SharedDriveCatalog {
                 throw new IOException(switch (response.statusCode()) {
                     case 401 -> "Kataloogi sisselogimine aegus või klient ei ole lubatud.";
                     case 404 -> "Festivali ei leitud või kontol puudub muutmisõigus.";
-                    case 409 -> "Plaan on juba teise viitega registreeritud või festivalikaust ei klapi.";
+                    case 409 -> request.uri().getPath().endsWith("/resolve")
+                            ? "Konfliktiharud muutusid. Ava tiimi plaaniloend uuesti ja tee valik värske seisu põhjal."
+                            : "Plaan on juba teise viitega registreeritud või festivalikaust ei klapi.";
                     default -> "Kataloogi päring ebaõnnestus (HTTP " + response.statusCode() + ").";
                 });
             }
