@@ -15,7 +15,8 @@ const otherPath = '/v1/festivals/other-festival/plans/other-plan';
 const base = { name: 'Pilvekatse', driveFileId: 'base-file', driveFolderId: 'test-folder', sha256: fixtureHash };
 const left = { driveFileId: 'left-file', baseFileId: 'base-file', driveFolderId: 'test-folder', sha256: 'b'.repeat(64) };
 
-function fixture(t, verifyIdentity = async token => ({ subject: token, name: token === 'editor-a' ? 'Korraldaja A' : '' })) {
+function fixture(t, verifyIdentity = async token => ({ subject: token, name: token === 'editor-a' ? 'Korraldaja A' : '' }),
+                 bindings = {}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(migration);
   sqlite.exec(`
@@ -28,6 +29,7 @@ function fixture(t, verifyIdentity = async token => ({ subject: token, name: tok
   `);
   t.after(() => sqlite.close());
   const env = {
+    ...bindings,
     GOOGLE_CLIENT_ID: audience,
     GOOGLE_WEB_CLIENT_ID: webAudience,
     CATALOG: {
@@ -62,6 +64,47 @@ function fixture(t, verifyIdentity = async token => ({ subject: token, name: tok
     body: body === undefined ? undefined : JSON.stringify(body),
   }), env);
 }
+
+test('only editors can publish a PERMIT snapshot and anyone with its link can view it', async t => {
+  const stored = new Map();
+  const request = fixture(t, undefined, {
+    PUBLICATIONS: {
+      put: (key, value) => stored.set(key, value),
+      get: key => stored.has(key) ? { json: async () => JSON.parse(stored.get(key)) } : null,
+    },
+    ASSETS: { fetch: async () => new Response(
+      '<script type="application/json">__PLAN_DATA__</script><script type="text/plain">__MAP_DATA__</script>') },
+  });
+  const plan = {
+    schemaVersion: 1, profile: 'PERMIT', name: '</script><img src=x> __MAP_DATA__',
+    exportedAt: '2026-11-30T12:00:00Z', pixelsPerMeter: 1,
+    map: { src: '', width: 0, height: 0 }, objects: [], entries: [],
+  };
+  const upload = { plan, mapPng: '' };
+  const path = '/v1/festivals/test-festival/publications';
+  assert.equal((await request(path, null, upload, 'POST')).status, 401);
+  assert.equal((await request(path, 'reader', upload, 'POST')).status, 404);
+  assert.equal((await request(path, 'outsider', upload, 'POST')).status, 404);
+  assert.equal((await request(path, 'editor-a', { ...upload, plan: { ...plan, profile: 'TECHNICIAN' } }, 'POST')).status, 400);
+  assert.equal((await request(path, 'editor-a', { ...upload, plan: { ...plan, notes: 'private' } }, 'POST')).status, 400);
+  const hidden = { id: 'one', name: 'Private', type: 'Telgid', shape: 'rect', visible: false };
+  assert.equal((await request(path, 'editor-a', { ...upload, plan: { ...plan, objects: [hidden] } }, 'POST')).status, 400);
+  assert.equal((await request(path, 'editor-a', { ...upload, mapPng: 'not-an-image' }, 'POST')).status, 400);
+  assert.equal(stored.size, 0);
+
+  const response = await request(path, 'editor-a', upload, 'POST');
+  assert.equal(response.status, 200);
+  const { id } = await response.json();
+  const shared = await request('/share/' + id);
+  assert.equal(shared.status, 200);
+  assert.equal(shared.headers.get('Content-Type'), 'text/html; charset=utf-8');
+  assert.equal(shared.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  assert.match(shared.headers.get('Content-Security-Policy'), /default-src 'none'/);
+  const html = await shared.text();
+  assert.ok(html.includes('\\u003c/script\\u003e\\u003cimg src=x\\u003e __MAP_DATA__'));
+  assert.ok(!html.includes('<img src=x>'));
+  assert.equal((await request('/share/00000000-0000-0000-0000-000000000000')).status, 404);
+});
 
 test('browser sign-in returns only the account’s festival metadata and grants no desktop API access', async t => {
   const { publicKey, privateKey } = await generateKeyPair('RS256');

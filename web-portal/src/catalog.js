@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { publishView, readSharedView } from './publications.js';
 
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const id = /^[A-Za-z0-9_-]{1,128}$/;
@@ -262,6 +263,15 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
   return {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
+      const share = path.match(/^\/share\/([a-f0-9-]{36})$/);
+      if (request.method === 'GET' && share) {
+        try {
+          return await readSharedView(request, env, share[1]);
+        } catch {
+          return json({ error: 'publication_unavailable' }, 503);
+        }
+      }
+      const publication = request.method === 'POST' && path.match(/^\/v1\/festivals\/([A-Za-z0-9_-]{1,128})\/publications$/);
       if (request.method === 'GET' && path === '/v1/team/config') {
         return json({ clientId: env.GOOGLE_WEB_CLIENT_ID || null });
       }
@@ -271,7 +281,7 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
       const history = request.method === 'GET' && match?.[3] === '/revisions';
       const resolve = request.method === 'POST' && match?.[3] === '/resolve';
       const write = request.method === 'PUT' && match && match[3] !== '/resolve';
-      if (!list && !webList && !history && !resolve && !write) return json({ error: 'not_found' }, 404);
+      if (!list && !webList && !history && !resolve && !write && !publication) return json({ error: 'not_found' }, 404);
       const token = request.headers.get('Authorization')?.match(/^Bearer ([\w.-]{1,4096})$/)?.[1];
       if (!token) return json({ error: 'sign_in_required' }, 401);
       const audience = webList ? env.GOOGLE_WEB_CLIENT_ID : env.GOOGLE_CLIENT_ID;
@@ -285,6 +295,10 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
       try {
         if (list) return json(await listFestivals(env.CATALOG, identity.subject));
         if (webList) return json(await listWebFestivals(env.CATALOG, identity.subject));
+        if (publication) {
+          await editorFolder(env.CATALOG, publication[1], identity.subject);
+          return await publishView(request, env);
+        }
         const [, festivalId, planId, revision] = match;
         if (history) return await revisionHistory(env.CATALOG, identity.subject, festivalId, planId);
         if (resolve) return await resolveConflict(env.CATALOG, identity.subject, festivalId, planId, request);

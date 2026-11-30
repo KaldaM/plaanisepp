@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare:viewer": "node scripts/prepare-viewer.js",
     "test": "node --test"
   },
   "dependencies": {

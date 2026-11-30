@@ -80,3 +80,13 @@ NoDisplay=true
 ```
 
 Seo link selle kirjega käsuga `xdg-mime default ee.matteus.PlaaniseppTest.desktop x-scheme-handler/plaanisepp`. Ava veebikataloog ja vajuta plaani juures **Ava Plaanisepas**. Kontrolli, et rakendus avab õige plaani ja konfliktiga plaani puhul küsib, millist haru avada. Paigaldajate automaatne lingiseos lisandub eraldi.
+
+## Avaliku loataotluse vaate kohalik katse
+
+Lisa isiklikku `wrangler.toml` faili näidiskonfiguratsiooni `[[r2_buckets]]` seos ja jaotisse `[assets]` rida `binding = "ASSETS"`. Käivita `npm run prepare:viewer` ning seejärel kohalik Worker pordil 8787. Käsk kopeerib Workeri veebiressurssidesse sama vaaturi, mida kasutatakse ZIP-ekspordis.
+
+1. Ava Plaanisepas testplaan ning vali **Fail → Avalda veebivaade**. Vali Google’i testkonto ja festival, milles oled toimetaja.
+2. Kontrolli brauseris loataotluse eelvaadet ja kinnita avaldamine. Rakendus näitab jagamislinki. Ava see väljalogitud brauseris ja kontrolli kaarti ning objekte.
+3. Muuda töölauaplaani ja kontrolli, et jagatud link näitab endiselt avaldamise hetke seisu. Uus avaldamine annab uue lingi.
+
+Worker hoiab ekspordiandmeid ja PNG-d ühe objektina privaatses R2 hoidlas. Lingi saanud kasutaja saab vaate avada sisselogimiseta. Kohalik link töötab selles arvutis. Esimene katse toetab kuni 12 MiB JSON-päringut; avaldatud vaadete haldus ja avaliku keskkonna juurutamine on järgmised tööd.

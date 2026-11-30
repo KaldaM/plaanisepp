@@ -128,6 +128,17 @@ final class SharedDriveCatalog {
         return true;
     }
 
+    URI publishPermitView(String token, Festival festival, String planJson, byte[] png)
+            throws IOException, InterruptedException {
+        String path = "/v1/festivals/" + festival.id() + "/publications";
+        var body = json.createObjectNode();
+        body.set("plan", json.readTree(planJson));
+        body.put("mapPng", java.util.Base64.getEncoder().encodeToString(png));
+        JsonNode published = send(request(path, token).timeout(Duration.ofSeconds(60)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build());
+        return origin.resolve("/share/" + id(published, "id"));
+    }
+
     private HttpRequest.Builder request(String path, String token) {
         return HttpRequest.newBuilder(origin.resolve(path)).timeout(Duration.ofSeconds(20))
                 .header("Authorization", "Bearer " + token).header("User-Agent", "Plaanisepp-Desktop/1");
@@ -140,6 +151,7 @@ final class SharedDriveCatalog {
                 throw new IOException(switch (response.statusCode()) {
                     case 401 -> "Kataloogi sisselogimine aegus või klient ei ole lubatud.";
                     case 404 -> "Festivali ei leitud või kontol puudub muutmisõigus.";
+                    case 413 -> "Veebivaate pakett on avaldamiseks liiga suur.";
                     case 409 -> request.uri().getPath().endsWith("/resolve")
                             ? "Konfliktiharud muutusid. Ava tiimi plaaniloend uuesti ja tee valik värske seisu põhjal."
                             : "Plaan on juba teise viitega registreeritud või festivalikaust ei klapi.";

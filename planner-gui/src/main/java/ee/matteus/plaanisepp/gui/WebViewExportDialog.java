@@ -21,17 +21,13 @@ final class WebViewExportDialog {
         var selected = choice.showAndWait();
         if (selected.isEmpty()) return;
         try {
-            if (!plan.mapImagePath().isBlank() && (map == null || map.isError()))
-                throw new IOException("Plaani aluskaarti ei õnnestunud lugeda. Taasta kaart enne eksporti.");
-            ByteArrayOutputStream png = new ByteArrayOutputStream();
-            if (map != null && !ImageIO.write(SwingFXUtils.fromFXImage(map, null), "png", png))
-                throw new IOException("Kaardi PNG-kodeerimine ebaõnnestus.");
+            byte[] png = encodeMap(plan, map);
             Path preview = Files.createTempDirectory("plaanisepp-preview-");
             preview.toFile().deleteOnExit();
             Path archive = preview.resolve("view.zip"), html = preview.resolve("index.html");
             archive.toFile().deleteOnExit(); html.toFile().deleteOnExit();
             new WebViewExporter().exportZip(plan, switch (selected.get()) { case "Loataotluse vaade" -> Profile.PERMIT; case "Korraldajavaade" -> Profile.ORGANIZER; default -> Profile.TECHNICIAN; },
-                    png.toByteArray(), map == null ? 0 : (int) map.getWidth(), map == null ? 0 : (int) map.getHeight(), archive);
+                    png, map == null ? 0 : (int) map.getWidth(), map == null ? 0 : (int) map.getHeight(), archive);
             try (var zip = new ZipFile(archive.toFile())) {
                 Files.copy(zip.getInputStream(zip.getEntry("index.html")), html);
             }
@@ -59,6 +55,17 @@ final class WebViewExportDialog {
             Alert error = new Alert(Alert.AlertType.ERROR, ex.getMessage()); error.initOwner(owner);
             UiTheme.dialog(error); error.setTitle("Veebieksport ebaõnnestus"); error.showAndWait();
         }
+    }
+
+    static byte[] encodeMap(EventPlan plan, Image map) throws IOException {
+        if (!plan.mapImagePath().isBlank() && (map == null || map.isError())) {
+            throw new IOException("Plaani aluskaarti ei õnnestunud lugeda. Taasta kaart enne eksporti.");
+        }
+        var png = new ByteArrayOutputStream();
+        if (map != null && !ImageIO.write(SwingFXUtils.fromFXImage(map, null), "png", png)) {
+            throw new IOException("Kaardi PNG-kodeerimine ebaõnnestus.");
+        }
+        return png.toByteArray();
     }
 
     static ChoiceDialog<String> profileDialog(Stage owner, boolean organizer) {

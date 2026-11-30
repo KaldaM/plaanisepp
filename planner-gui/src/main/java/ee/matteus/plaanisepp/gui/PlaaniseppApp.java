@@ -44,6 +44,8 @@ import ee.matteus.plaanisepp.core.service.GeometryCalculator;
 import ee.matteus.plaanisepp.core.service.PowerSummary;
 import ee.matteus.plaanisepp.core.service.PowerSummaryService;
 import ee.matteus.plaanisepp.core.service.PlanFileService;
+import ee.matteus.plaanisepp.core.service.WebViewExporter;
+import ee.matteus.plaanisepp.core.service.WebViewMapper;
 import ee.matteus.plaanisepp.core.service.PowerHierarchyService;
 import ee.matteus.plaanisepp.core.service.InventorySummaryService;
 import javafx.application.Application;
@@ -68,6 +70,7 @@ import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.CheckMenuItem;
+import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContextMenu;
@@ -1153,6 +1156,8 @@ public class PlaaniseppApp extends Application {
         Menu exportMenu = new Menu("Ekspordi");
         MenuItem exportWebItem = new MenuItem("Ekspordi veebivaade…");
         exportWebItem.setOnAction(event -> exportWebView());
+        MenuItem publishWebItem = new MenuItem("Avalda veebivaade…");
+        publishWebItem.setOnAction(event -> publishWebView());
         exportMenu.getItems().addAll(exportTextItem, exportImageItem, exportPdfItem);
 
         MenuItem planSettingsItem = new MenuItem("Plaani andmed…");
@@ -1184,6 +1189,7 @@ public class PlaaniseppApp extends Application {
                 new SeparatorMenuItem(),
                 exportMenu,
                 exportWebItem,
+                publishWebItem,
                 new SeparatorMenuItem(),
                 importTartuCabinetsMenuItem,
                 planSettingsItem
@@ -14987,6 +14993,111 @@ public class PlaaniseppApp extends Application {
 
     private void exportWebView() {
         WebViewExportDialog.export(stage, plan, organizerView, loadImage(plan.mapImagePath()), getHostServices()::showDocument);
+    }
+
+    private void publishWebView() {
+        if (driveWorker != null) return;
+        String address = sharedCatalogAddress();
+        if (address.isBlank()) {
+            address = chooseSharedCatalogAddress("").orElse("");
+            if (address.isBlank()) return;
+        }
+        SharedDriveCatalog catalog;
+        try {
+            catalog = new SharedDriveCatalog(address);
+        } catch (IllegalArgumentException ex) {
+            showError("Kataloogi aadress ei sobi", ex.getMessage());
+            return;
+        }
+        File configuration = chooseGoogleConfiguration();
+        if (configuration == null) return;
+        java.util.function.Consumer<java.net.URI> openBrowser = uri -> getHostServices().showDocument(uri.toString());
+        var festivals = new javafx.concurrent.Task<List<PublishFestival>>() {
+            @Override
+            protected List<PublishFestival> call() throws IOException, InterruptedException {
+                String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
+                return catalog.festivals(token).festivals().stream().filter(SharedDriveCatalog.Festival::editor)
+                        .map(PublishFestival::new).toList();
+            }
+        };
+        runDriveTask(festivals, "Loen avaldamiseks lubatud festivale…", options -> {
+            driveStatusLabel.setVisible(false);
+            if (options.isEmpty()) {
+                showError("Veebivaadet ei saanud avaldada", "Avaldamiseks on vaja festivali toimetajaõigust.");
+                return;
+            }
+            var choice = UiTheme.dialog(new ChoiceDialog<>(options.getFirst(), options));
+            choice.initOwner(stage);
+            choice.setTitle("Avalda veebivaade");
+            choice.setHeaderText("Vali festival, mille õigustega avaldad");
+            choice.showAndWait().ifPresent(selected -> reviewWebPublication(catalog, selected.festival(), configuration, openBrowser));
+        });
+    }
+
+    private record PublishFestival(SharedDriveCatalog.Festival festival) {
+        @Override public String toString() { return festival.name(); }
+    }
+
+    private void reviewWebPublication(SharedDriveCatalog catalog, SharedDriveCatalog.Festival festival,
+                                      File configuration, java.util.function.Consumer<java.net.URI> openBrowser) {
+        WebViewExporter.WebView view;
+        byte[] png;
+        try {
+            Image image = loadImage(plan.mapImagePath());
+            png = WebViewExportDialog.encodeMap(plan, image);
+            view = new WebViewExporter().prepare(plan, WebViewMapper.Profile.PERMIT, png,
+                    image == null ? 0 : (int) image.getWidth(), image == null ? 0 : (int) image.getHeight());
+            Path preview = Files.createTempFile("plaanisepp-loataotlus-", ".html");
+            preview.toFile().deleteOnExit();
+            Files.writeString(preview, view.html());
+            openBrowser.accept(preview.toUri());
+        } catch (IOException | RuntimeException ex) {
+            showError("Eelvaate loomine ebaõnnestus", ex.getMessage());
+            return;
+        }
+
+        var confirmation = UiTheme.dialog(new Alert(Alert.AlertType.CONFIRMATION));
+        confirmation.initOwner(stage);
+        confirmation.setTitle("Avalda veebivaade");
+        confirmation.setHeaderText("Kontrolli loataotluse vaadet brauseris");
+        var message = new Label("Lingi saanud inimene näeb eelvaates olevat aluskaarti ja objektinimesid "
+                + "ilma sisse logimata. Avaldatakse eelvaate loomise hetke seis.");
+        message.setWrapText(true);
+        message.setMinHeight(Region.USE_PREF_SIZE);
+        confirmation.getDialogPane().setContent(message);
+        confirmation.getDialogPane().setPrefWidth(460);
+        var publish = new ButtonType("Avalda veebivaade", ButtonBar.ButtonData.OK_DONE);
+        confirmation.getButtonTypes().setAll(publish, ButtonType.CANCEL);
+        if (confirmation.showAndWait().orElse(ButtonType.CANCEL) != publish) return;
+        var upload = new javafx.concurrent.Task<java.net.URI>() {
+            @Override
+            protected java.net.URI call() throws IOException, InterruptedException {
+                String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
+                return catalog.publishPermitView(token, festival, view.json(), png);
+            }
+        };
+        runDriveTask(upload, "Avaldan veebivaadet…", this::showPublishedWebView);
+    }
+
+    private void showPublishedWebView(java.net.URI link) {
+        setDriveStatus("Veebivaade on avaldatud.", false);
+        var done = UiTheme.dialog(new Alert(Alert.AlertType.INFORMATION));
+        done.initOwner(stage);
+        done.setTitle("Veebivaade avaldatud");
+        done.setHeaderText("Jagamislink");
+        var field = new TextField(link.toString());
+        field.setEditable(false);
+        field.setPrefWidth(460);
+        done.getDialogPane().setContent(field);
+        var open = new ButtonType("Ava brauseris", ButtonBar.ButtonData.OK_DONE);
+        done.getButtonTypes().setAll(open, ButtonType.CLOSE);
+        done.setOnShown(event -> Platform.runLater(() -> {
+            field.requestFocus();
+            field.selectAll();
+        }));
+        if (done.showAndWait().orElse(ButtonType.CLOSE) == open) {
+            getHostServices().showDocument(link.toString());
+        }
     }
 
     private void exportSummary() {

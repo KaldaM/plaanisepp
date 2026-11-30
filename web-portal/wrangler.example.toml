@@ -4,6 +4,7 @@ compatibility_date = "2026-11-29"
 
 [assets]
 directory = "./public"
+binding = "ASSETS"
 
 [vars]
 GOOGLE_CLIENT_ID = "YOUR_TEST_OAUTH_CLIENT_ID.apps.googleusercontent.com"
@@ -13,3 +14,7 @@ GOOGLE_CLIENT_ID = "YOUR_TEST_OAUTH_CLIENT_ID.apps.googleusercontent.com"
 binding = "CATALOG"
 database_name = "plaanisepp-catalog-test"
 database_id = "REPLACE_WITH_TEST_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "PUBLICATIONS"
+bucket_name = "plaanisepp-publications-test"
