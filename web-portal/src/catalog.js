@@ -1,0 +1,213 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+const id = /^[A-Za-z0-9_-]{1,128}$/;
+const checksum = /^[0-9a-f]{64}$/;
+
+export async function verifyGoogleIdentity(token, audience, keys = googleKeys) {
+  const { payload } = await jwtVerify(token, keys, {
+    audience,
+    issuer: ['https://accounts.google.com', 'accounts.google.com'],
+    algorithms: ['RS256'],
+    requiredClaims: ['sub', 'exp'],
+  });
+  if (typeof payload.sub !== 'string' || !id.test(payload.sub)
+      || (payload.azp !== undefined && payload.azp !== audience)) {
+    throw new Error('Invalid Google identity');
+  }
+  return payload.sub;
+}
+
+const json = (value, status = 200) => Response.json(value, {
+  status,
+  headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
+});
+
+class RequestError extends Error {
+  constructor(status, code) {
+    super(code);
+    this.status = status;
+  }
+}
+
+async function requestBody(request) {
+  if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    throw new RequestError(415, 'json_required');
+  }
+  if (!request.body) {
+    throw new RequestError(400, 'invalid_json');
+  }
+  const reader = request.body.getReader();
+  const data = new Uint8Array(4096);
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (size + value.byteLength > data.length) {
+        await reader.cancel();
+        throw new RequestError(413, 'request_too_large');
+      }
+      data.set(value, size);
+      size += value.byteLength;
+    }
+    const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(0, size)));
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  } catch (error) {
+    if (error instanceof RequestError) throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  throw new RequestError(400, 'invalid_json');
+}
+
+function validId(value) {
+  return typeof value === 'string' && id.test(value);
+}
+
+function readRevision(body) {
+  if (!validId(body.driveFileId) || !validId(body.driveFolderId)
+      || typeof body.sha256 !== 'string' || !checksum.test(body.sha256)) {
+    throw new RequestError(400, 'invalid_revision');
+  }
+  return body;
+}
+
+async function listFestivals(db, subject) {
+  const { results } = await db.prepare(`
+    SELECT f.id AS festivalId, f.name AS festivalName, f.drive_folder_id AS driveFolderId, m.role,
+           p.id AS planId, p.name AS planName, r.drive_file_id AS driveFileId, r.sha256
+      FROM festival_members m JOIN festivals f ON f.id = m.festival_id
+      LEFT JOIN plans p ON p.festival_id = f.id
+      LEFT JOIN plan_revisions r ON r.plan_id = p.id AND NOT EXISTS (
+          SELECT 1 FROM plan_revisions child
+           WHERE child.plan_id = r.plan_id AND child.base_file_id = r.drive_file_id
+      )
+     WHERE m.google_subject = ?
+     ORDER BY f.name, f.id, p.name, p.id, r.drive_file_id
+  `).bind(subject).all();
+  const festivals = new Map();
+  for (const row of results) {
+    if (!festivals.has(row.festivalId)) {
+      festivals.set(row.festivalId, { id: row.festivalId, name: row.festivalName,
+        driveFolderId: row.driveFolderId, role: row.role, plans: new Map() });
+    }
+    if (row.planId === null) continue;
+    const plans = festivals.get(row.festivalId).plans;
+    if (!plans.has(row.planId)) {
+      plans.set(row.planId, { id: row.planId, name: row.planName, revisions: [] });
+    }
+    if (row.driveFileId !== null) {
+      plans.get(row.planId).revisions.push({ driveFileId: row.driveFileId, sha256: row.sha256 });
+    }
+  }
+  return {
+    subject,
+    festivals: [...festivals.values()].map(festival => ({
+      ...festival,
+      plans: [...festival.plans.values()].map(plan => ({
+        ...plan,
+        status: plan.revisions.length === 1 ? 'current' : 'conflict',
+      })),
+    })),
+  };
+}
+
+async function editorFolder(db, festivalId, subject) {
+  const festival = await db.prepare(`
+    SELECT f.drive_folder_id AS driveFolderId
+      FROM festivals f JOIN festival_members m ON m.festival_id = f.id
+     WHERE f.id = ? AND m.google_subject = ? AND m.role = 'editor'
+  `).bind(festivalId, subject).first();
+  if (!festival) throw new RequestError(404, 'festival_unavailable');
+  return festival.driveFolderId;
+}
+
+async function registerPlan(db, subject, festivalId, planId, request) {
+  const configuredFolder = await editorFolder(db, festivalId, subject);
+  const body = readRevision(await requestBody(request));
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (!name || name.length > 160) throw new RequestError(400, 'invalid_plan_name');
+  if (body.driveFolderId !== configuredFolder) throw new RequestError(409, 'wrong_drive_folder');
+
+  // The plan and its origin are created together. A file ID can back only one catalogue plan.
+  await db.batch([
+    db.prepare(`
+      INSERT OR IGNORE INTO plans (id, festival_id, name)
+      SELECT ?, ?, ? WHERE NOT EXISTS (
+        SELECT 1 FROM plan_revisions WHERE drive_file_id = ?
+      )
+    `).bind(planId, festivalId, name, body.driveFileId),
+    db.prepare(`
+      INSERT OR IGNORE INTO plan_revisions (plan_id, drive_file_id, base_file_id, sha256)
+      SELECT p.id, ?, NULL, ? FROM plans p
+       WHERE p.id = ? AND p.festival_id = ? AND p.name = ?
+         AND NOT EXISTS (SELECT 1 FROM plan_revisions WHERE plan_id = p.id)
+    `).bind(body.driveFileId, body.sha256, planId, festivalId, name),
+  ]);
+  const saved = await db.prepare(`
+    SELECT r.drive_file_id AS driveFileId, r.sha256
+      FROM plan_revisions r JOIN plans p ON p.id = r.plan_id
+     WHERE p.id = ? AND p.festival_id = ? AND p.name = ? AND r.base_file_id IS NULL
+  `).bind(planId, festivalId, name).first();
+  if (saved?.driveFileId !== body.driveFileId || saved?.sha256 !== body.sha256) {
+    throw new RequestError(409, 'plan_id_conflict');
+  }
+  return json({ id: planId });
+}
+
+async function appendRevision(db, subject, festivalId, planId, request) {
+  const configuredFolder = await editorFolder(db, festivalId, subject);
+  const body = readRevision(await requestBody(request));
+  if (!validId(body.baseFileId) || body.baseFileId === body.driveFileId) {
+    throw new RequestError(400, 'invalid_base_revision');
+  }
+  if (body.driveFolderId !== configuredFolder) throw new RequestError(409, 'wrong_drive_folder');
+  await db.prepare(`
+    INSERT OR IGNORE INTO plan_revisions (plan_id, drive_file_id, base_file_id, sha256)
+    SELECT p.id, ?, b.drive_file_id, ?
+      FROM plans p JOIN plan_revisions b ON b.plan_id = p.id
+     WHERE p.id = ? AND p.festival_id = ? AND b.drive_file_id = ?
+  `).bind(body.driveFileId, body.sha256, planId, festivalId, body.baseFileId).run();
+  const saved = await db.prepare(`
+    SELECT r.base_file_id AS baseFileId, r.sha256
+      FROM plan_revisions r JOIN plans p ON p.id = r.plan_id
+     WHERE p.id = ? AND p.festival_id = ? AND r.drive_file_id = ?
+  `).bind(planId, festivalId, body.driveFileId).first();
+  if (saved?.baseFileId !== body.baseFileId || saved?.sha256 !== body.sha256) {
+    throw new RequestError(409, 'revision_conflict');
+  }
+  return json({ driveFileId: body.driveFileId });
+}
+
+export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
+  return {
+    async fetch(request, env) {
+      const path = new URL(request.url).pathname;
+      const match = path.match(/^\/v1\/festivals\/([A-Za-z0-9_-]{1,128})\/plans\/([A-Za-z0-9_-]{1,128})(\/revisions)?$/);
+      const list = request.method === 'GET' && path === '/v1/festivals';
+      if (!list && !(request.method === 'PUT' && match)) return json({ error: 'not_found' }, 404);
+      const token = request.headers.get('Authorization')?.match(/^Bearer ([\w.-]{1,4096})$/)?.[1];
+      if (!token) return json({ error: 'sign_in_required' }, 401);
+      if (!env.GOOGLE_CLIENT_ID || !env.CATALOG) return json({ error: 'catalog_unavailable' }, 503);
+      let subject;
+      try {
+        subject = await verifyIdentity(token, env.GOOGLE_CLIENT_ID);
+      } catch {
+        return json({ error: 'invalid_identity' }, 401);
+      }
+      try {
+        if (list) return json(await listFestivals(env.CATALOG, subject));
+        const [, festivalId, planId, revision] = match;
+        return revision
+          ? await appendRevision(env.CATALOG, subject, festivalId, planId, request)
+          : await registerPlan(env.CATALOG, subject, festivalId, planId, request);
+      } catch (error) {
+        if (error instanceof RequestError) return json({ error: error.message }, error.status);
+        return json({ error: 'catalog_unavailable' }, 503);
+      }
+    },
+  };
+}
+
+export default createCatalog();

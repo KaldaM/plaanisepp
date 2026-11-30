@@ -1,0 +1,44 @@
+# Plaanisepa ühise festivalikataloogi esimene etapp
+
+Kataloog talletab festivale, liikmete õigusi ja Drive’i plaaniversioonide viiteid. Drive’i failide andmed ja avaldatud veebivaated jäävad eraldi. Töölauarakenduse ühendus ja Cloudflare’i päriskeskkonna katse on järgmine etapp.
+
+## Kohalik kontroll
+
+Node.js 22 või uuem. Käivita sellest kataloogist `npm ci` ja `npm test`. Testid kasutavad migratsiooni päris lokaalses SQLite’is ja imiteerivad D1 liidest. Google’i ID-tokenite kontrolli test signeerib tokenid kohalike võtmetega.
+
+## Testkeskkonna seadistus
+
+Cloudflare Workeri konfiguratsiooni mall on `wrangler.example.toml`. Kohalikus `wrangler.toml` failis määra eraldi testandmebaas ja selle Google OAuthi kliendi ID, kellele töölaua rakendus küsib ID-tokenit. Rakenda kataloogi andmebaasile `migrations/0001_catalog.sql`. Lisa testfestivali rida koos tegeliku testkausta ID-ga. Lisa selle festivali mõlema testkonto Google’i `sub` väärtus tabelisse `festival_members` rolliga `editor`. Google Drive’i `permissionId` on eraldi tunnus ja seda ei kasutata siin Google’i `sub` asemel.
+
+Kõik allolevad päringud vajavad `Authorization: Bearer <Google ID token>`. Google’i ID-token peab olema allkirjastatud, kehtiv ja väljastatud konfiguratsioonis märgitud OAuthi kliendile. Festivali liikmesust kontrollitakse andmebaasist iga päringu jaoks. Tiimi ligipääs kataloogile ei anna failiõigusi Drive’is.
+
+| Meetod ja tee | Otstarve | JSON sisend |
+| --- | --- | --- |
+| `GET /v1/festivals` | Tagastab liikmele nähtavad festivalid, plaanid ja praegused harud. | — |
+| `PUT /v1/festivals/{festivalId}/plans/{planId}` | Registreerib toimetaja valitud plaani ja selle algversiooni. | `name`, `driveFolderId`, `driveFileId`, `sha256` |
+| `PUT /v1/festivals/{festivalId}/plans/{planId}/revisions` | Registreerib uue versiooni varem registreeritud alusfaili järgi. | `driveFolderId`, `driveFileId`, `baseFileId`, `sha256` |
+
+Töölaua klient kontrollib Drive’ist, et fail ja kontrollsumma kuuluvad valitud kausta, enne kui saadab viite kataloogi. Kataloog ise kontrollib esitatud kausta ID vastavust festivali konfiguratsioonile ja kirjutaja liikmesust. Failide sisu ega Drive’i ligipääsutokeneid teenus ei küsi.
+
+Korduv sama kirjutus on ohutu. Kui kaks korraldajat saadavad uuenduse samast alusfailist, sisaldab loend mõlemat haru olekuga `conflict`. Klient peab laskma harude vahel valida. Edukale Drive’i saatmisele järgnenud kataloogiühenduse vea korral tuleb sama viite registreerimist korrata, kasutades juba kinnitatud Drive’i faili ID-d.
+
+Päriskatses registreeri esimese kontoga `Pilvekatse`, ava kataloog teise kontoga ning kontrolli, et nähtav on ainult jagatud testfestival. Seejärel tuleb Plaanisepas lisada teadaoleva Drive’i ID otseavamine ja vajadusel ühele failile piiratud Google Picker. Testi Tudengipäevade kaustast eraldi.
+
+## Plaanisepa ühendamine kohaliku kataloogiga
+
+Kopeeri konfiguratsioonimall faili `wrangler.toml`. Kohalikus testis sobib andmebaasi ID-ks juhuslik UUID ja Google’i kliendi ID-ks testprojekti Desktop app kliendi ID. Käivita `web-portal` kataloogis järgmised käsud.
+
+```bash
+npx wrangler@4 d1 migrations apply plaanisepp-catalog-test --local
+npx wrangler@4 dev --local --ip 127.0.0.1 --port 8787
+```
+
+Käivita Plaanisepp Java 25-ga (`./gradlew :planner-gui:run`). Kui avad esimest korda **Fail → Tiimi pilveplaanid…**, kinnita kohalik aadress `http://127.0.0.1:8787`. Plaanisepp jätab selle meelde. Aadressi saab vahetada menüüst **Fail → Tiimi kataloogi aadress…**.
+
+1. Ava **Fail → Tiimi pilveplaanid…** ja logi Google’i testkontoga sisse. Kui sellel kontol pole veel liikmesust, kuvab Plaanisepp kopeeritava Google’i kontotunnuse. Lisa see haldurina testfestivali liikmeks. Korda teise kontoga. Konto vahetamiseks käivita testirakendus uuesti.
+2. Ava esimese kontoga testfestivali kaustaga seotud `Pilvekatse` töökoopia. Vali **Tiimi pilveplaanid → Testfestival 2026 → Lisa avatud plaan**. Kataloogi läheb viimase kinnitatud Drive’i versiooni viide.
+3. Ava teise kontoga **Tiimi pilveplaanid → Testfestival 2026 → Pilvekatse → Ava plaan**. Kui failile pole varem luba antud, kuvab Google’i failivalija kataloogis oleva konkreetse faili. Töölauarakendus kontrollib faili kausta ja kontrollsummat.
+
+„Saada pilve” automaatne kataloogiviite uuendamine on eraldi järgmine samm. Kataloogi kaudu avatud plaani saab kohalikult muuta ja Drive’i saata, kuid tiimi loend jääb praegu registreeritud versiooni juurde.
+
+Uue kohaliku plaani puhul käivita esmalt **Fail → Saada pilve…**. Plaanisepp salvestab kohaliku töökoopia ja laseb esimesel saatmisel valida Drive’is festivali kausta. Eduka saatmise järel saad valida **Tiimi pilveplaanid → festival → Lisa avatud plaan**. Juba kataloogis olevate plaanide sirvimiseks ja avamiseks võib aktiivne plaan olla ka kohalik.
