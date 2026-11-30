@@ -96,17 +96,18 @@ final class GoogleDrivePlanImport {
         }
     }
 
-    void verifyCatalogSource(CloudPlanRevision source) throws IOException, InterruptedException {
+    DriveRevisionDetails verifyCatalogSource(CloudPlanRevision source) throws IOException, InterruptedException {
         if (session == null || !session.canReuse(source.connectionId(), source.accountSub(), Instant.now())) {
             throw new IOException("Registreerimiseks logi sisse sama kontoga, millega plaan Drive’ist avati.");
         }
         JsonNode metadata = readJson(get("files/" + source.fileId()
-                + "?supportsAllDrives=true&fields=parents,sha256Checksum,trashed,isAppAuthorized", session.token()));
+                + "?supportsAllDrives=true&fields=parents,sha256Checksum,trashed,isAppAuthorized,modifiedTime,lastModifyingUser(displayName)", session.token()));
         if (metadata.path("trashed").asBoolean() || !metadata.path("isAppAuthorized").asBoolean()
                 || !source.festivalFolderId().equals(metadata.path("parents").path(0).asText())
                 || !source.sourceSha256().equals(metadata.path("sha256Checksum").asText())) {
             throw new IOException("Drive’i fail või selle kontrollsumma on muutunud.");
         }
+        return DriveRevisionDetails.fromDrive(metadata);
     }
 
     private Path download(Authorization access, LocalPlanWorkingCopyRepository.WorkingCopy copy,
@@ -255,7 +256,7 @@ final class GoogleDrivePlanImport {
         try {
             server.start();
             parameters.putAll(Map.of("client_id", clientId, "redirect_uri", redirect, "response_type", "code",
-                    "scope", catalogSignIn ? "openid " + SCOPE : SCOPE, "state", state, "code_challenge", base64(hash(verifier.getBytes(StandardCharsets.US_ASCII))),
+                    "scope", catalogSignIn ? "openid profile " + SCOPE : SCOPE, "state", state, "code_challenge", base64(hash(verifier.getBytes(StandardCharsets.US_ASCII))),
                     "code_challenge_method", "S256", "prompt", usePicker ? "consent select_account" : "select_account"));
             if (usePicker) {
                 parameters.put("trigger_onepick", "true");

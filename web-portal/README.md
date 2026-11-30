@@ -8,7 +8,7 @@ Node.js 22 või uuem. Käivita sellest kataloogist `npm ci` ja `npm test`. Testi
 
 ## Testkeskkonna seadistus
 
-Cloudflare Workeri konfiguratsiooni mall on `wrangler.example.toml`. Kohalikus `wrangler.toml` failis määra eraldi testandmebaas ja selle Google OAuthi kliendi ID, kellele töölaua rakendus küsib ID-tokenit. Rakenda kataloogi andmebaasile `migrations/0001_catalog.sql`. Lisa testfestivali rida koos tegeliku testkausta ID-ga. Lisa selle festivali mõlema testkonto Google’i `sub` väärtus tabelisse `festival_members` rolliga `editor`. Google Drive’i `permissionId` on eraldi tunnus ja seda ei kasutata siin Google’i `sub` asemel.
+Cloudflare Workeri konfiguratsiooni mall on `wrangler.example.toml`. Kohalikus `wrangler.toml` failis määra eraldi testandmebaas ja selle Google OAuthi kliendi ID, kellele töölaua rakendus küsib ID-tokenit. Rakenda kataloogi andmebaasile kõik `migrations/` kaustas olevad migratsioonid järjekorras. Lisa testfestivali rida koos tegeliku testkausta ID-ga. Lisa selle festivali mõlema testkonto Google’i `sub` väärtus tabelisse `festival_members` rolliga `editor`. Google Drive’i `permissionId` on eraldi tunnus ja seda ei kasutata siin Google’i `sub` asemel.
 
 Kõik allolevad päringud vajavad `Authorization: Bearer <Google ID token>`. Google’i ID-token peab olema allkirjastatud, kehtiv ja väljastatud konfiguratsioonis märgitud OAuthi kliendile. Festivali liikmesust kontrollitakse andmebaasist iga päringu jaoks. Tiimi ligipääs kataloogile ei anna failiõigusi Drive’is.
 
@@ -16,6 +16,7 @@ Kõik allolevad päringud vajavad `Authorization: Bearer <Google ID token>`. Goo
 | --- | --- | --- |
 | `GET /v1/festivals` | Tagastab liikmele nähtavad festivalid, plaanid ja praegused harud. | — |
 | `PUT /v1/festivals/{festivalId}/plans/{planId}` | Registreerib toimetaja valitud plaani ja selle algversiooni. | `name`, `driveFolderId`, `driveFileId`, `sha256` |
+| `GET /v1/festivals/{festivalId}/plans/{planId}/revisions` | Näitab liikmele viit viimati kataloogi lisatud versiooni ja nende haruolekut. | — |
 | `PUT /v1/festivals/{festivalId}/plans/{planId}/revisions` | Registreerib uue versiooni varem registreeritud alusfaili järgi. | `driveFolderId`, `driveFileId`, `baseFileId`, `sha256` |
 
 Töölaua klient kontrollib Drive’ist, et fail ja kontrollsumma kuuluvad valitud kausta, enne kui saadab viite kataloogi. Kataloog ise kontrollib esitatud kausta ID vastavust festivali konfiguratsioonile ja kirjutaja liikmesust. Failide sisu ega Drive’i ligipääsutokeneid teenus ei küsi.
@@ -44,3 +45,7 @@ Kui plaan on kataloogis juba registreeritud, lisab „Saada pilve” pärast kin
 Uue kohaliku plaani puhul käivita esmalt **Fail → Saada pilve…**. Plaanisepp salvestab kohaliku töökoopia ja laseb esimesel saatmisel valida Drive’is festivali kausta. Eduka saatmise järel saad valida **Tiimi pilveplaanid → festival → Lisa avatud plaan**. Juba kataloogis olevate plaanide sirvimiseks ja avamiseks võib aktiivne plaan olla ka kohalik.
 
 Kui Drive’i versioon on juba kinnitatud, kuid kataloog jäi ootele vaatajaõiguse tõttu, vali **Fail → Vaheta Google’i kontot…** ning logi sisse festivali toimetajana. Ava sama töökoopia ja vali **Fail → Korda kataloogiuuendust**. See saadab ainult kinnitatud versiooni viite. Drive’i faili ei laeta uuesti üles. Kataloogi rollid ja Google Drive’i failiload on eraldi.
+
+**Versiooniajalugu.** Vali **Tiimi pilveplaanid → plaan → Versiooniajalugu**. Vaade eristab praegust seisu, konfliktiga harusid ja vanu versioone. Kuvatud aeg on kataloogi lisamise aeg. Lisaja nime kasutame siis, kui Google lisab selle allkirjastatud profiiliteabesse. Varasemate kirjete puuduvaid aegu ja nimesid ei oletata. Valitud revisjon avaneb uue kohaliku töökoopiana. Taastamine uue Drive’i revisjonina on järgmine etapp.
+
+Versiooniajaloo **Tagasi** viib valitud plaani juurde tiimi loendis. Loend ja ajalugu kuvavad kinnitatud Drive’i faili muutmisaja ja muutja nime, kui Drive need tagastab. Ühe konfliktiharu uuendamine jätab teised harud alles, seega püsib konflikti olek kuni teadliku lahendamiseni.

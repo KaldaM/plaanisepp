@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 final class GoogleDrivePlanUpload {
     private static final String MIME = "application/vnd.plaanisepp.pplan";
     private static final String FILE_FIELDS =
-            "supportsAllDrives=true&fields=id,parents,size,sha256Checksum,appProperties,trashed";
+            "supportsAllDrives=true&fields=id,parents,size,sha256Checksum,appProperties,trashed,modifiedTime,lastModifyingUser(displayName)";
     private final ObjectMapper json = new ObjectMapper();
     private final GoogleDrivePlanImport drive;
 
@@ -111,6 +111,7 @@ final class GoogleDrivePlanUpload {
         if (pending == null) {
             pending = stage(file, planName, journal, snapshot, source, access, parent);
         }
+        DriveRevisionDetails details;
         try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
             var stored = getRevision(client, pending.fileId(), access.token());
             if (stored.statusCode() == 404) {
@@ -120,13 +121,15 @@ final class GoogleDrivePlanUpload {
             if (stored.statusCode() != 200) {
                 throw httpFailure(stored.statusCode());
             }
-            if (!pending.matches(json.readTree(stored.body()), parent)) {
+            JsonNode confirmed = json.readTree(stored.body());
+            if (!pending.matches(confirmed, parent)) {
                 throw new IOException("Drive’i versiooni kontroll ebaõnnestus. Kohalik töö säilis.");
             }
+            details = DriveRevisionDetails.fromDrive(confirmed);
         }
         repository.confirmUpload(copy, new CloudPlanRevision(access.clientId(), access.account(),
                 source == null ? parent : source.rootFolderId(), parent, pending.fileId(), pending.planId(), pending.revisionId(),
-                pending.baseFileId(), pending.sha256(), Instant.now()), catalogAddress);
+                pending.baseFileId(), pending.sha256(), Instant.now()), catalogAddress, details);
         clearPending(journal, snapshot);
         return pending.sha256().equals(checksum(file)) ? Outcome.SENT : Outcome.OLDER_SNAPSHOT_SENT;
     }

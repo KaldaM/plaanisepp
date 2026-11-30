@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { SignJWT, generateKeyPair } from 'jose';
 import { createCatalog, verifyGoogleIdentity } from '../src/catalog.js';
 
-const migration = readFileSync(new URL('../migrations/0001_catalog.sql', import.meta.url), 'utf8');
+const migration = ['0001_catalog.sql', '0002_revision_history.sql', '0003_drive_revision_details.sql']
+  .map(name => readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8')).join('\n');
 const fixtureHash = 'a'.repeat(64);
 const audience = 'test-client';
 const festivalPath = '/v1/festivals/test-festival/plans/test-plan';
@@ -49,7 +50,7 @@ function fixture(t) {
       },
     },
   };
-  const app = createCatalog(async token => token);
+  const app = createCatalog(async token => ({ subject: token, name: token === 'editor-a' ? 'Korraldaja A' : '' }));
   return (path, user, body) => app.fetch(new Request('https://catalog.example' + path, {
     method: body === undefined ? 'GET' : 'PUT',
     headers: {
@@ -76,7 +77,7 @@ test('only festival members can see private file links, and only editors can add
   assert.deepEqual(await result.json(), { subject: 'reader', festivals: [
     { id: 'test-festival', name: 'Testfestival 2026', driveFolderId: 'test-folder', role: 'reader', plans: [
       { id: 'test-plan', name: 'Pilvekatse', status: 'current', revisions: [
-        { driveFileId: 'base-file', sha256: fixtureHash },
+        { driveFileId: 'base-file', sha256: fixtureHash, driveModifiedAt: null, driveModifiedBy: null },
       ] },
     ] },
   ] });
@@ -105,6 +106,43 @@ test('two editors can register branches without losing either; retry preserves t
   const [plan] = festivals[0].plans;
   assert.equal(plan.status, 'conflict');
   assert.deepEqual(plan.revisions.map(revision => revision.driveFileId), ['left-file', 'right-file']);
+  assert.equal((await request(path, 'editor-a', {
+    ...left, driveFileId: 'left-followup', baseFileId: 'left-file', sha256: 'c'.repeat(64),
+  })).status, 200);
+  const afterEdit = await (await request('/v1/festivals', 'editor-b')).json();
+  const conflict = afterEdit.festivals[0].plans[0];
+  assert.equal(conflict.status, 'conflict');
+  assert.deepEqual(conflict.revisions.map(revision => revision.driveFileId), ['left-followup', 'right-file']);
+});
+
+test('history is limited to five additions, flags parallel heads and requires festival membership', async t => {
+  const request = fixture(t);
+  assert.equal((await request(festivalPath, 'editor-a', base)).status, 200);
+  const path = festivalPath + '/revisions';
+  for (let i = 1; i <= 6; i++) {
+    assert.equal((await request(path, 'editor-a', {
+      ...left, driveFileId: 'history-' + i,
+      driveModifiedAt: '2026-11-30T12:00:00Z', driveModifiedBy: 'Drive’i muutja',
+      baseFileId: i === 1 ? 'base-file' : 'history-' + (i - 1),
+    })).status, 200);
+  }
+  assert.equal((await request(path, 'editor-b', {
+    ...left, driveFileId: 'parallel', baseFileId: 'history-5',
+  })).status, 200);
+  assert.equal((await request(path, 'outsider')).status, 404);
+  const response = await request(path, 'reader');
+  assert.equal(response.status, 200);
+  const { revisions } = await response.json();
+  assert.deepEqual(revisions.map(r => r.driveFileId), ['parallel', 'history-6', 'history-5', 'history-4', 'history-3']);
+  assert.deepEqual(revisions.filter(r => r.head).map(r => r.driveFileId), ['parallel', 'history-6']);
+  assert.deepEqual(revisions.filter(r => r.conflict).map(r => r.driveFileId), ['parallel', 'history-6']);
+  assert.equal(revisions[0].recordedBy, null);
+  assert.equal(revisions[1].recordedBy, 'Korraldaja A');
+  assert.equal(revisions[1].driveModifiedAt, '2026-11-30T12:00:00.000Z');
+  assert.equal(revisions[1].driveModifiedBy, 'Drive’i muutja');
+  const listing = await (await request('/v1/festivals', 'reader')).json();
+  assert.equal(listing.festivals[0].plans[0].revisions[0].driveModifiedBy, 'Drive’i muutja');
+  assert.ok(Number.isFinite(Date.parse(revisions[1].recordedAt)));
 });
 
 test('Google subjects require a signed, unexpired token for this OAuth client', async () => {
@@ -114,7 +152,8 @@ test('Google subjects require a signed, unexpired token for this OAuth client', 
     .setProtectedHeader({ alg: 'RS256' }).setSubject('editor-a').setIssuer(issuer)
     .setAudience(aud).setExpirationTime(expiry).sign(key);
   const now = Math.floor(Date.now() / 1000);
-  assert.equal(await verifyGoogleIdentity(await sign(audience, now + 60), audience, publicKey), 'editor-a');
+  assert.deepEqual(await verifyGoogleIdentity(await sign(audience, now + 60), audience, publicKey),
+    { subject: 'editor-a', name: '' });
   await assert.rejects(verifyGoogleIdentity(await sign('different-client', now + 60), audience, publicKey));
   await assert.rejects(verifyGoogleIdentity(await sign(audience, now - 60), audience, publicKey));
   await assert.rejects(verifyGoogleIdentity(await sign(audience, now + 60, wrongKey), audience, publicKey));

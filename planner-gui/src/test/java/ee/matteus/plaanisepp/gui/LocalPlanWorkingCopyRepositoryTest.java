@@ -173,11 +173,12 @@ class LocalPlanWorkingCopyRepositoryTest {
         var newer = new CloudPlanRevision("client", "account", "root", "folder", "newer", "plan",
                 "rev-2", "next", "2".repeat(64), Instant.EPOCH);
 
-        repository.confirmUpload(copy, base, address);
+        repository.confirmUpload(copy, base, address, DriveRevisionDetails.UNKNOWN);
         copy = repository.findWorkingCopy(file).orElseThrow();
         assertTrue(copy.catalogOutbox().isEmpty());
-        repository.confirmUpload(copy, next, address);
-        repository.confirmUpload(repository.findWorkingCopy(file).orElseThrow(), newer, address);
+        var details = new DriveRevisionDetails("2026-11-30T12:00:00Z", "Testija");
+        repository.confirmUpload(copy, next, address, details);
+        repository.confirmUpload(repository.findWorkingCopy(file).orElseThrow(), newer, address, DriveRevisionDetails.UNKNOWN);
 
         var reopened = new LocalPlanWorkingCopyRepository(directory);
         var restored = reopened.findWorkingCopy(file).orElseThrow();
@@ -187,6 +188,7 @@ class LocalPlanWorkingCopyRepositoryTest {
         var first = restored.catalogOutbox().getFirst();
         assertEquals("base", first.baseFileId());
         assertEquals(address, first.address());
+        assertEquals(details, first.details());
         reopened.acknowledgeCatalogUpdate(restored, first);
 
         var afterRetry = new LocalPlanWorkingCopyRepository(directory).findWorkingCopy(file).orElseThrow();

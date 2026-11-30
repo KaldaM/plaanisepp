@@ -151,11 +151,11 @@ final class LocalPlanWorkingCopyRepository {
         return planFileService.readMetadata(copy.localFile()).planName();
     }
 
-    void confirmUpload(WorkingCopy copy, CloudPlanRevision revision, String catalogAddress) throws IOException {
+    void confirmUpload(WorkingCopy copy, CloudPlanRevision revision, String catalogAddress, DriveRevisionDetails details) throws IOException {
         var pending = new ArrayList<>(copy.catalogOutbox());
         if (!catalogAddress.isBlank() && !revision.baseFileId().isBlank()) {
             pending.add(new CatalogUpdate(catalogAddress, revision.planId(), revision.festivalFolderId(),
-                    revision.fileId(), revision.baseFileId(), revision.sourceSha256()));
+                    revision.fileId(), revision.baseFileId(), revision.sourceSha256(), details));
         }
         updateWorkingCopy(copy, new WorkingCopy(copy.id(), copy.localFile(), revision, false, List.copyOf(pending)));
     }
@@ -242,7 +242,9 @@ final class LocalPlanWorkingCopyRepository {
                 String key = prefix + "catalog." + item + ".";
                 outbox.add(new CatalogUpdate(required(properties, key + "address"), required(properties, key + "plan"),
                         required(properties, key + "folder"), required(properties, key + "file"),
-                        required(properties, key + "base"), required(properties, key + "sha256")));
+                        required(properties, key + "base"), required(properties, key + "sha256"),
+                        new DriveRevisionDetails(properties.getProperty(key + "modifiedAt", ""),
+                                properties.getProperty(key + "modifiedBy", ""))));
             }
             result.add(new WorkingCopy(id, localFile, revision, requiresBaseMap, List.copyOf(outbox)));
         }
@@ -271,6 +273,8 @@ final class LocalPlanWorkingCopyRepository {
                     properties.setProperty(key + "file", update.fileId());
                     properties.setProperty(key + "base", update.baseFileId());
                     properties.setProperty(key + "sha256", update.sha256());
+                    properties.setProperty(key + "modifiedAt", update.details().modifiedAt());
+                    properties.setProperty(key + "modifiedBy", update.details().modifiedBy());
                 }
             }
             if (copy.cloudRevision() != null) {
@@ -356,7 +360,8 @@ final class LocalPlanWorkingCopyRepository {
         }
     }
 
-    record CatalogUpdate(String address, String planId, String folderId, String fileId, String baseFileId, String sha256) {}
+    record CatalogUpdate(String address, String planId, String folderId, String fileId, String baseFileId,
+                         String sha256, DriveRevisionDetails details) {}
 
     record WorkingCopy(UUID id, Path localFile, CloudPlanRevision cloudRevision, boolean requiresBaseMap,
                        List<CatalogUpdate> catalogOutbox) {

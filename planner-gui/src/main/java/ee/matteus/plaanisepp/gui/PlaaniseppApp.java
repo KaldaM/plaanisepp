@@ -15423,6 +15423,10 @@ public class PlaaniseppApp extends Application {
     }
 
     private void showSharedDriveCatalog() {
+        showSharedDriveCatalog(null);
+    }
+
+    private void showSharedDriveCatalog(SharedDriveCatalog.PlanRef previousSelection) {
         if (driveWorker != null) {
             return;
         }
@@ -15461,7 +15465,7 @@ public class PlaaniseppApp extends Application {
             var workingCopy = session.source();
             String folder = workingCopy != null && java.util.Objects.equals(current, planFileSession.currentFile())
                     ? workingCopy.cloudRevision().festivalFolderId() : "";
-            SharedDriveCatalogDialog.show(stage, session.listing(), folder).ifPresent(choice -> {
+            SharedDriveCatalogDialog.show(stage, session.listing(), folder, previousSelection).ifPresent(choice -> {
                 if (choice.register()) {
                     if (planDocumentState.hasUnsavedChanges()) {
                         setDriveStatus("Töökoopial on pilve saatmata muudatusi. Vali esmalt „Saada pilve”.", true);
@@ -15474,24 +15478,53 @@ public class PlaaniseppApp extends Application {
                             String title = repository.confirmedPlanName(workingCopy);
                             CloudPlanRevision source = workingCopy.cloudRevision();
                             String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
-                            googleDrive.verifyCatalogSource(source);
-                            catalog.register(token, choice.festival(), title, source);
+                            var details = googleDrive.verifyCatalogSource(source);
+                            catalog.register(token, choice.festival(), title, source, details);
                             return null;
                         }
                     };
                     runDriveTask(register, "Lisan Drive’i versiooni kataloogi…",
                             ignored -> setDriveStatus("Plaan lisati festivali kataloogi.", false));
+                } else if (choice.history()) {
+                    showDriveRevisionHistory(catalog, choice, configuration, openBrowser);
                 } else if (choice.plan() != null) {
-                    var download = new javafx.concurrent.Task<Path>() {
-                        @Override
-                        protected Path call() throws IOException, InterruptedException {
-                            return googleDrive.openCatalogPlan(configuration.toPath(), openBrowser, choice.plan());
-                        }
-                    };
-                    runDriveTask(download, "Avan kataloogis valitud Drive’i versiooni…", this::openImportedDrivePlan);
+                    openCatalogRevision(choice.plan(), configuration, openBrowser);
                 }
             });
         });
+    }
+
+    private void showDriveRevisionHistory(SharedDriveCatalog catalog, SharedDriveCatalogDialog.Choice choice,
+                                          File configuration, java.util.function.Consumer<java.net.URI> openBrowser) {
+        var history = new javafx.concurrent.Task<List<SharedDriveCatalog.Revision>>() {
+            @Override
+            protected List<SharedDriveCatalog.Revision> call() throws IOException, InterruptedException {
+                String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
+                return catalog.history(token, choice.festival(), choice.plan());
+            }
+        };
+        runDriveTask(history, "Loen plaani versiooniajalugu…", revisions -> {
+            driveStatusLabel.setVisible(false);
+            DriveRevisionHistoryDialog.show(stage, choice.plan().name(), revisions)
+                    .ifPresent(result -> {
+                        if (result.back()) {
+                            showSharedDriveCatalog(choice.plan());
+                        } else {
+                            openCatalogRevision(result.reference(), configuration, openBrowser);
+                        }
+                    });
+        });
+    }
+
+    private void openCatalogRevision(SharedDriveCatalog.PlanRef revision, File configuration,
+                                     java.util.function.Consumer<java.net.URI> openBrowser) {
+        var download = new javafx.concurrent.Task<Path>() {
+            @Override
+            protected Path call() throws IOException, InterruptedException {
+                return googleDrive.openCatalogPlan(configuration.toPath(), openBrowser, revision);
+            }
+        };
+        runDriveTask(download, "Avan kataloogis valitud Drive’i versiooni…", this::openImportedDrivePlan);
     }
 
     private LocalPlanWorkingCopyRepository.WorkingCopy findCatalogRegistrationSource(Path local) {

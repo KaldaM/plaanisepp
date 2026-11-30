@@ -48,7 +48,7 @@ final class SharedDriveCatalog {
                     }
                     refs.add(new PlanRef(id(plan, "id"), plan.path("name").asText(), folder,
                             id(revision, "driveFileId"), digest,
-                            "conflict".equals(plan.path("status").asText())));
+                            "conflict".equals(plan.path("status").asText()), DriveRevisionDetails.fromCatalogue(revision)));
                 }
             }
             festivals.add(new Festival(id(festival, "id"), festival.path("name").asText(), folder,
@@ -57,7 +57,29 @@ final class SharedDriveCatalog {
         return new Listing(id(result, "subject"), List.copyOf(festivals));
     }
 
-    void register(String token, Festival festival, String name, CloudPlanRevision source)
+    List<Revision> history(String token, Festival festival, PlanRef plan)
+            throws IOException, InterruptedException {
+        JsonNode response = send(request("/v1/festivals/" + festival.id() + "/plans/" + plan.planId()
+                + "/revisions", token).GET().build());
+        if (!response.path("revisions").isArray()) {
+            throw new IOException("Versiooniajaloo vastus ei ole korrektne.");
+        }
+        List<Revision> revisions = new ArrayList<>();
+        for (JsonNode row : response.path("revisions")) {
+            String digest = row.path("sha256").asText();
+            if (!digest.matches("[0-9a-f]{64}")) {
+                throw new IOException("Versiooniajalugu sisaldab vigast kontrollsummat.");
+            }
+            boolean head = row.path("head").asBoolean();
+            var reference = new PlanRef(plan.planId(), plan.name(), festival.folderId(),
+                    id(row, "driveFileId"), digest, row.path("conflict").asBoolean(), DriveRevisionDetails.fromCatalogue(row));
+            revisions.add(new Revision(reference, row.path("recordedAt").asText(""),
+                    row.path("recordedBy").asText(""), head));
+        }
+        return List.copyOf(revisions);
+    }
+
+    void register(String token, Festival festival, String name, CloudPlanRevision source, DriveRevisionDetails details)
             throws IOException, InterruptedException {
         if (!festival.editor() || !festival.folderId().equals(source.festivalFolderId())) {
             throw new IOException("Plaan peab olema selle festivali Drive’i kaustas.");
@@ -69,7 +91,8 @@ final class SharedDriveCatalog {
             throw new IOException("Kataloogi plaani või festivali ID ei ole korrektne.");
         }
         String body = json.writeValueAsString(Map.of("name", name, "driveFolderId", source.festivalFolderId(),
-                "driveFileId", source.fileId(), "sha256", source.sourceSha256()));
+                "driveFileId", source.fileId(), "sha256", source.sourceSha256(),
+                "driveModifiedAt", details.modifiedAt(), "driveModifiedBy", details.modifiedBy()));
         send(request("/v1/festivals/" + festival.id() + "/plans/" + planId, token)
                 .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build());
     }
@@ -87,7 +110,8 @@ final class SharedDriveCatalog {
             throw new IOException("Konto saab festivali plaane vaadata, kuid vajab versiooni lisamiseks toimetajaõigust.");
         }
         String body = json.writeValueAsString(Map.of("driveFolderId", update.folderId(), "driveFileId", update.fileId(),
-                "baseFileId", update.baseFileId(), "sha256", update.sha256()));
+                "baseFileId", update.baseFileId(), "sha256", update.sha256(),
+                "driveModifiedAt", update.details().modifiedAt(), "driveModifiedBy", update.details().modifiedBy()));
         send(request("/v1/festivals/" + festival.get().id() + "/plans/" + update.planId() + "/revisions", token)
                 .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build());
         return true;
@@ -132,5 +156,8 @@ final class SharedDriveCatalog {
 
     record Festival(String id, String name, String folderId, boolean editor, List<PlanRef> plans) {}
 
-    record PlanRef(String planId, String name, String folderId, String fileId, String sha256, boolean conflict) {}
+    record Revision(PlanRef reference, String recordedAt, String recordedBy, boolean head) {}
+
+    record PlanRef(String planId, String name, String folderId, String fileId, String sha256,
+                   boolean conflict, DriveRevisionDetails details) {}
 }
