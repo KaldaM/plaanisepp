@@ -155,6 +155,8 @@ Katse kasutab kohaliku failisüsteemi exclusive-create operatsiooni Drive'i `gen
 
 ## 5. Festivali parooliräsi ja Workers Free
 
+See on varasema parooliga portaali variandi katse. Tudengipäevade valitud töövoog kasutab korraldajatele Google’i sisselogimist ja teistele sisselogimiseta jagamislinke. Vaata [praegust teostusplaani](PILV_JA_VEEB.md).
+
 ### 5.1 Leping HASH-1
 
 OWASP-i esimene valik on Argon2id vähemalt 19 MiB, 2 iteratsiooni ja paralleelsusega 1; kui Argon2id pole saadaval, scrypt `N=2^17, r=8, p=1`. PBKDF2-HMAC-SHA256 soovituslik töötegur on 600 000. Cloudflare Workers toetab Web Crypto PBKDF2-t ja `node:crypto` scrypti, kuid ei toeta native `argon2`/`argon2Sync` API-t. Workers Free CPU piir on 10 ms päringu kohta ja mälu 128 MB.

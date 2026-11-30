@@ -12,8 +12,8 @@ Säilitame Java desktopi, `.pplan` failid ja olemasoleva veebieksportija. Google
 | `Ctrl + S` tähendab Drive’i salvestamist | `Ctrl + S` salvestab esmalt turvaliselt kettale; „Saada pilve” on alguses eraldi tegevus. Kasutaja näeb mõlema salvestuse seisu. |
 | Festivali grupeerimine hiljem | Festival ja valitud juurkaust kuuluvad esimesse pilvekasutuse etappi. |
 | Enne üleslaadimist kontrolli muutmisaega | Ainult eelkontroll ei välista kahe kirjutaja võidujooksu. Tingimuslik kirjutamine vajab tõestust; selle puudumisel säilitatakse eraldi versioonifailid. |
-| Odav staatiline hosting ilma backendita | Sobib avalikule ekspordile. Parooliga kaitstud andmete väljastamine ja programmist avaldamine vajavad serveripoolset teenust. |
-| Keerukamad õigused hiljem | Kaitstud veebivaate esimene versioon peab juba kaitse jõustama. Google’i kaustaõiguste automaatne kasutamine on eraldi järgnev etapp. |
+| Odav staatiline hosting ilma backendita | Sobib avalikule ekspordile. Tiimi kataloog ja programmist avaldamine vajavad serveripoolset teenust. |
+| Keerukamad õigused hiljem | Tiimi kataloog nõuab Google’i sisselogimist ja tiimi liikmesust. Korraldajad saavad kõigi festivalide plaane muuta. |
 | Sünkroonimine võiks ühtlasi avaldada | Avaldamine on teadlik eraldi toiming koos profiili, sihtrühma ja eelvaatega. |
 
 ## 2. Kasutaja töövood
@@ -28,7 +28,7 @@ Säilitame Java desktopi, `.pplan` failid ja olemasoleva veebieksportija. Google
 
 **Avaldamine:** „Avalda veebivaade…” töötab nii kohaliku kui pilvega seotud plaaniga. Valitakse veebifestival, andmeprofiil ja ligipääs, avatakse olemasolev eelvaade ning vajutatakse avaldamisnuppu. Programmi salvestamine ja Drive’i saatmine ei muuda veebiversiooni. Näidatakse eraldi „Arvutisse salvestatud”, „Pilve saadetud” ja „Veebis avaldatud” aega ning kas veebiversioon on vanem.
 
-**Veebis:** püsiv portaali avaleht → festivalid → avaldatud plaanid → plaan. Tagasi festivali juurde pääseb igalt plaanilt. Otsida saab festivali ja plaani nime järgi. Kaitstud kataloog ei avalda enne autentimist festivalide/plaanide nimesid, pilte ega metaandmeid; avalik kataloog sisaldab ainult avalikuks loetlemiseks valitud vaateid. Loataotluse link võib olla avalik, kuid kataloogis loetlemata.
+**Veebis:** korraldaja leiab pärast Google’iga sisselogimist tiimi plaanid festivalide kaupa. Välisele partnerile jagatakse konkreetse avaldatud vaatamisversiooni linki, mis avaneb sisselogimiseta. Avalik link kuvab üksnes jagatud plaani ja selle lubatud andmed. Tiimi kataloog, teised plaanid ja Drive’i tööfailid jäävad tiimi ligipääsu taha.
 
 ## 3. Drive’i kaustad ja identiteet
 
@@ -68,19 +68,16 @@ Juurdepääsu hilisem eemaldamine peatab uued pilvetoimingud, kuid juba alla laa
 
 Soovitus on **Cloudflare Worker + privaatne R2 + D1**. Worker teenindab portaali/API-t ja kontrollib õigusi; R2 hoiab avaldatud andmeid ja kaarte; D1 festivale, avaldamiskirjeid, õigusi ja sessioone. Avalik kliendikood võib olla staatiline, kaitstud plaaniandmed peavad läbima Workerit. Drive’i jagamislinki ega sinna pandud HTML-i ei käsitleta veebimajutusena. Eraldi pidevalt töötavat Java serverit pole vaja. See on arhitektuurisoovitus, mitte juba seadistatud teenus.
 
-| Ligipääs | Esimene teostus |
+| Kasutaja | Ligipääs |
 | --- | --- |
-| Parooliga festival | Soovitatud MVP: üks festivali vaatamisparool avab selle kaitstud kataloogi ja lubatud avaldamised. Parooli omamine ei anna Drive’i ega avaldamise õigust. |
-| Avalik vaade | Eraldi avaldamiskirje ja eraldi ekspordipakett; vaikimisi `PERMIT`. Püsilink ning soovi korral muutumatu versioonilink loataotluse jaoks. |
-| Google + Drive’i õigus | Järgnev etapp: server kontrollib konkreetse külastaja tegelikku ligipääsu seotud festivalikaustale ja vajadusel lähtefailile. Pelgalt Google’i login või käsitsi e-posti lubatud loend ei võrdu Drive’i õigustega. |
+| Tudengipäevade korraldaja | Logib Google’iga sisse ning näeb ja muudab kõigi festivalide plaane. Haldur annab korraldajale toimetajaõiguse kõigis tiimi festivalides ja vastavad Google Drive’i kirjutusõigused asukohaskeemide kaustas. |
+| Välise jagamislingi saaja | Avab konkreetse avaldatud vaatamisversiooni sisselogimiseta. Jagamislink ei anna õigust tiimi kataloogi, algfaili ega teistele plaanidele. |
 
-Parool ei asu HTML-is/JavaScriptis ega URL-is. Server hoiab soolatud aeglast parooliräsi, piirab katseid ning väljastab `Secure`, `HttpOnly`, `SameSite` sessiooniküpsise. Paroolivahetus tühistab vanad sessioonid. Räsi algoritm ja tugevad parameetrid tuleb mõõta Worker Free CPU-piiri vastu; turvet ei nõrgendata tasuta paketti mahtumiseks. Vajadusel kasutatakse odavat tasulist taset.
+Vaatajarolli kasutati testis õiguste eristamiseks. Tudengipäevade tavaseadistuses on kõik korraldajad toimetajad ja välistele partneritele kataloogikontosid ei looda. Tootmises peab uue festivali lisamine andma sama korraldajate ringi ligipääsu ka sellele festivalile. Kataloogi liikmesus ja Google Drive’i failiload jäävad eraldi kontrollideks.
 
-Kaitse kehtib HTML-ile, JSON-ile, kaartidele, pisipiltidele, ekspordile, kataloogile ja vanadele versioonidele. R2 avalik URL on välja lülitatud. Privaatsete vastuste jaoks `Cache-Control: private, no-store`; alguses ei kasutata privaatsete andmete CDN- ega service-worker-cache’i. Avalike ja privaatsete objektide võtmed ning avaldamiskirjed on lahus. Peidetud nupp, juhuslik URL ja `noindex` ei ole ligipääsukontroll.
+Jagamislingid lubavad vaadata ainult avaldamisel valitud ekspordiandmeid. Vaikimisi kasutatakse piiratud `PERMIT` profiili. Link on edastatav ja selle omanik saab jagatud vaadet avada. Avaldamise saab lõpetada. Varem alla laaditud koopia võib saajale alles jääda. Autenditud kataloogi, tööversioonide ja privaatsete failide vastused kasutavad `Cache-Control: private, no-store`. Avalikke ja privaatseid andmeid teenindatakse eraldi.
 
-Google’i õiguste etapp vajab eraldi web OAuth klienti ja serveripoolset Drive’i kontrolli külastaja volitusega; korraldaja token ei tõesta külastaja õigust. Gruppide, päritud õiguste ja piiratud alamkaustade korral kasutatakse tegelikke Drive’i ligipääsukatseid, mitte omakirjutatud e-posti ACL-i kopeerimist. Õiguse tulemust võib hoida kuni 5 minutit; see on kavandatud maksimaalne uute päringute ligipääsu eemaldamise viivitus. Kontrolli ebaõnnestumisel uusi andmeid ei väljastata. Serveris tokenite hoidmise, scope’ide ja Google’i verifitseerimise mõju hinnatakse enne selle etapi lubamist. Juba nähtud või alla laaditud sisu tagasi võtta ei saa.
-
-Avaldajad logivad samuti Google’iga sisse, kuid nende õigus on **serveris määratud**: testis ainult omaniku `sub`, hiljem halduri määratud organisatsiooni/festivali avaldajad. Tavaline Drive’i vaataja ega festivali parooli teadja ei või avaldada ega eemaldada veebivaateid. Desktop saab lühiealise teenuse sessiooni süsteemse brauseri ning ühekordse PKCE-ga seotud koodivahetuse kaudu; Cloudflare haldustokenit ei jagata rakendusega.
+Avaldamiseks logib korraldaja Google’iga sisse ning teenus kontrollib serveris tema tiimiõigust. Külastaja sisselogimist ja eraldi parooliga festivali vaadet esimeses versioonis ei kavandata.
 
 ## 7. Avaldamise leping ja andmepiir
 
@@ -88,7 +85,7 @@ Taaskasuta `WebViewMapper`, `WebViewLegendMapper`, `WebViewExporter` ja olemasol
 
 Veebiteenus ei serveeri suvalist üles laaditud aktiivset HTML-i oma autentimise päritolul. Võta vastu skeemiga piiratud ekspordiandmed ja valideeritud kaart, renderda usaldatud kliendikoodiga; rakenda suuruse-, MIME- ja skeemipiire, turvalist tekstikuvamist ning CSP-d. Kui üleminekuetapis kasutatakse olemasolevat HTML-i, vajab see eraldi isoleeritud päritolu/sandboxi lahendust, mida peab enne avaldamist turbeülevaatuses tõestama.
 
-Andmeprofiil (`ORGANIZER`, `TECHNICIAN`, `PERMIT`) ja ligipääs (`PASSWORD`, `PUBLIC`, hiljem `GOOGLE_DRIVE`) on sõltumatud. Avaliku MVP puhul luba ainult `PERMIT`; muud avalikud profiilid jäävad teadlikuks hilisemaks laienduseks. Märkmed ja tehnilised andmed eemaldab mapper enne üleslaadimist. Server valideerib avaliku profiili lubatud väljad; `.pplan` algfaili veebiteenusesse ei saadeta. Objektinimed ja kaardile kantud tekst võivad endiselt sisaldada siseinfot, mistõttu eelvaade on avaldamisvoo osa.
+Andmeprofiil (`ORGANIZER`, `TECHNICIAN`, `PERMIT`) ja ligipääs (tiimi sisene või sisselogimiseta jagamislink) on sõltumatud. Avaliku MVP puhul luba ainult `PERMIT`; muud avalikud profiilid jäävad teadlikuks hilisemaks laienduseks. Märkmed ja tehnilised andmed eemaldab mapper enne üleslaadimist. Server valideerib avaliku profiili lubatud väljad; `.pplan` algfaili veebiteenusesse ei saadeta. Objektinimed ja kaardile kantud tekst võivad endiselt sisaldada siseinfot, mistõttu eelvaade on avaldamisvoo osa.
 
 Soovituslikud metaandmed: `workspaceId`, `festivalId`, `planId`, `publicationId`, `revisionId`, `profile`, `accessMode`, `listed`, `sourceHash`, valikuline `sourceDriveFileId/sourceVersion`, `exportedAt`, `publishedAt`, `publishedBySub`, `schemaVersion`, `viewerVersion`. Kohalikust plaanist avaldamisel pole Drive’i viide kohustuslik. Google’i õigustega avaldamine nõuab kontrollitavat Drive’i seost.
 
@@ -108,7 +105,7 @@ Hinnad kontrollitud 7.09.2026; allpool on eeldus väikese kasutuse kohta, mitte 
 | D1 | Free: 5 GB kokku, 5 miljonit loetud ja 100 000 kirjutatud rida päevas. [Hinnakiri](https://developers.cloudflare.com/d1/platform/pricing/). |
 | Domeen | Esialgu teenuse alamdomeen; oma domeen valikuline hilisem aastakulu. |
 
-Näidiseeldus: 100 plaani × 3 vaadet × 5 säilitatavat revisjoni × 5 MB = umbes 7,5 GB. 1000 külastust päevas × 10 dünaamilist päringut = 10 000 päringut. See võib tasuta mahu sisse mahtuda, kuid päris aluskaartide suurus, paroolikontrolli CPU, teised sama konto projektid ja pahatahtlik liiklus muudavad tulemust. Realistlik eesmärk: 0 USD kuus väikeses testis; umbes 5 USD kuus baasina, kui tasuta CPU ei piisa, lisaks võimalik ületus ja maksud.
+Näidiseeldus: 100 plaani × 3 vaadet × 5 säilitatavat revisjoni × 5 MB = umbes 7,5 GB. 1000 külastust päevas × 10 dünaamilist päringut = 10 000 päringut. See võib tasuta mahu sisse mahtuda, kuid päris aluskaartide suurus, päringute CPU aeg ja teised sama konto projektid muudavad tulemust. Realistlik eesmärk: 0 USD kuus väikeses testis; umbes 5 USD kuus baasina, kui tasuta CPU ei piisa, lisaks võimalik ületus ja maksud.
 
 R2 aktiveerimise makseviisi nõue ja konto tegelikud limiidid kontrollitakse seadistamisel. Eelarveteavitus ei ole kululukk: lisa maksimaalne üleslaadimise suurus, ruumikvoot, päringupiirangud ja kasutusmõõdikud. Vanade avaldamiste koristus ei kustuta loataotluse kinnitatud revisjone ega konfliktikoopiaid. Drive’i täitumine/veebiteenuse limiit jätab kohaliku salvestuse tööle. OAuth verifitseerimine või turbeaudit võib olla suurim kõrvalkulu; seda ei peideta tasuta majutuse lubaduse taha.
 
@@ -118,15 +115,15 @@ Iga rida on eraldi piiritletud tööülesanne. Ära lase kogu tabelit korraga ü
 
 | Etapp / tegija | Töö ja failipiir | Valmimise tingimus |
 | --- | --- | --- |
-| 0 / Sol | Isiklik testkaust, OAuth scope’i ja samaaegse kirjutamise katsed; tulemused selle dokumendi kõrvale eraldi otsusena. Rakenduse üldist ümbertegemist ei tehta. | Kahe konto katsetulemused, valitud scope ja levitamispiirangud, tõestatud CAS või versioonifailide otsus; mõõdetud paroolikontrolli CPU. |
+| 0 / Sol | Isiklik testkaust, OAuth scope’i ja samaaegse kirjutamise katsed; tulemused selle dokumendi kõrvale eraldi otsusena. Rakenduse üldist ümbertegemist ei tehta. | Kahe konto katsetulemused, valitud scope ja levitamispiirangud, tõestatud CAS või versioonifailide otsus. |
 | 1 / Terra | `planner-gui` pilveteenused ja eraldi plaanide vaade; `planner-core` ainult vajalikud teenuselepingud. Login, juurkaust, festivalid, import, püsiv kohalik register. | Imporditud plaani saab pärast restarti ja internetita muuta/salvestada; lokaalne uus plaan ei nõua kontot. |
 | 2 / Terra | Pilve saatmine, algversiooni jälgimine, konfliktid, retry, uue plaani pilvega sidumine. | Kaks klienti ei kaota kummagi muudatusi; katkestus/õiguste eemaldamine ei kaota kohalikku tööd. |
-| 3 / Terra | Uus `web-portal/` Worker/R2/D1 projekt oma testidega, parooliga festivalikataloog ja avaldaja autentimine; algul sünteetiline eksport. | Otsene privaatse JSON-i/kaardi/revisjoni URL on kaitstud; paroolivahetus ja avaldaja/vaataja eristus töötavad. |
+| 3 / Terra | Uus `web-portal/` Worker/R2/D1 projekt oma testidega, Google’i sisselogimisega tiimikataloog ja avaldaja autentimine; algul sünteetiline eksport. | Otsene privaatse JSON-i/kaardi/revisjoni URL on kaitstud; tiimiväline konto ei saa privaatseid andmeid. |
 | 4 / Terra | Desktopi avaldamisdialoog/teenus, olemasolev mapper ja ekspordiressursid; privaatne ning avalik PERMIT, revisjonid, eemaldamine. | Programmist saadud link ja festivali avaleht töötavad; avalik pakett ei sisalda keelatud infot; poolik avaldamine ei riku eelmist. |
 | 5 / Sol + Terra järjest | Sol vaatab õigused ja sünkroonimise üle, Terra parandab konkreetsed leiud ning kontrollib seadmeid. | Reaalsed Android, iPhone, tahvel ja desktop; kahte kasutajat hõlmav läbiv töövoog; dokumenteeritud kulu/mõõdetud suurte plaanide jõudlus. |
-| 6 / hiljem | Google Drive’i õigustega veebivaade ning eraldi otsus PWA kohta. | Õiguse eemaldamine, grupi/päritud õigused ja tokenivead testitud; avaldamiseks nõutav OAuth staatus lahendatud. |
+| 6 / hiljem | Vajaduse korral täiendavad veebivaate õigused ja eraldi otsus PWA kohta. | Õiguse eemaldamine, grupi/päritud õigused ja tokenivead testitud; avaldamiseks nõutav OAuth staatus lahendatud. |
 
-Etapid 1–5 annavad täieliku kasutusvoo parooliga piiratud ja avaliku veebiga. Google’i õigustel põhinev veeb ning brauseri offline/PWA pole esimese tulemuse eeltingimused. Desktopi offline-muutmine on eeltingimus.
+Etapid 1–5 annavad töötava tiimikataloogi ja sisselogimiseta jagatavad veebivaated. Brauseri offline/PWA võib lisanduda hiljem. Desktopi offline-muutmine on eeltingimus.
 
 Koodis alusta `PlanFileService` ja selle testidest, `RecentPlanFiles`, `WebViewMapper`, `WebViewExporter`, `WebViewExporterTest`, `planner-core/src/main/resources/web-view/` ning `scripts/test-web-view.cjs`. `PlanFileService.readMetadata` juba loeb plaani ja festivali nime. Pilvekoodekit ei dubleerita. Võrgutöö ei tohi blokeerida JavaFX thread’i; eraldi teenused ja controller peavad hoidma `PlaaniseppApp` muudatused väikesed. Esialgu ei lisata uut Gradle’i moodulit pelgalt abstraktsiooni pärast.
 
@@ -141,7 +138,7 @@ Kohustuslikud stsenaariumid:
 - Lokaalne uus plaan, pilvega uus plaan, hilisem sidumine, iseseisvaks koopiaks import, festivali valik.
 - Offline-muutmine, restart, aegunud login, puuduv aluskaart, täis ketas ja katkestatud upload.
 - Kahe konto samaaegne muutmine, vastuse kadumine pärast edukat upload’i, kausta/faili eemaldamine ja õiguste muutus.
-- Vale parool, katselimiit, aegunud sessioon, paroolivahetus, teise festivali/organisatsiooni ID proovimine, otsesed andme- ja vanade revisjonide lingid.
+- Aegunud sessioon, tiimiväline konto, teise organisatsiooni ID proovimine, otsesed privaatsed andme- ja revisjonilingid ning avaldatud lingi sulgemine.
 - Avaliku PERMIT toorandmete kontroll, mitte ainult nähtavate nuppude kontroll; kasutajateksti XSS-katse ja vigane/suur üleslaadimispakett.
 - Kaardi liigutamine, pinch, legend, otsing, tagasi festivali, print/PDF: desktop 1440 px, telefon 390 px, tahvel 768–1024 px, mõlemad suunad ning füüsilised seadmed. Mõõda laadimisaega ja mälu ühe päris suure plaaniga; emulatsioon üksi pole lõppkontroll.
 - Kohalik muudetud plaan, Drive’i versioon ja avaldatud hetktõmmis erinevad: kõik kolm olekut peavad olema arusaadavad.
@@ -155,3 +152,9 @@ Kohustuslikud stsenaariumid:
 ### Järgmise töökorra prompt Terrale
 
 > Loe `AGENTS.md`, `docs/PILV_JA_VEEB.md` ja etapi 0 otsused. Teosta ainult etapp 1: Google’i login, valitav testjuurkaust, festivalide loend ja `.pplan` import püsivaks lokaalseks töökoopiaks. Säilita konto-vaba kohalik kasutus ja offline-muutmine. Taaskasuta `PlanFileService`, ära muuda failivormingut ega lisa avaldamist. Lisa taaskäivituse, võrguvea ja püsiva töökoopia testid. Käivita kitsad testid ning mooduliteülese muudatuse korral `./gradlew test`; uuenda etapi seisu ainult kontrollitud tulemuste põhjal.
+
+## 11. Plaani versiooniajalugu
+
+Hiljem lisa tiimi plaani juurde **„Versiooniajalugu”**, kus on näha näiteks viis viimast Drive’i salvestust. Kuva salvestamise aeg ja võimalusel autor. Paralleelsed harud peavad olema eristatavad. Vana versiooni saab esmalt eraldi töökoopiana avada, et selle sisu enne taastamist kontrollida.
+
+**„Taasta see versioon”** avaldab vana plaanisisu uue Drive’i versioonina ja uuendab kinnituse järel kataloogiviidet. Praegune versioon jääb ajalukku. Taastamine nõuab festivali toimetajaõigust ja vajalikke Drive’i faililube. Viis kirjet on vaate vaikimisi piir. Drive’is säilitamise ja kustutamise kord otsustatakse eraldi.
