@@ -54,12 +54,24 @@ final class GoogleDrivePlanImport {
         return download(authorizeKnownPlan(configuration, openBrowser, copy.cloudRevision()), copy, null);
     }
 
+    void clearSession() {
+        session = null;
+        catalogIdToken = null;
+        catalogTokenExpiry = Instant.EPOCH;
+    }
+
     String signInToCatalog(Path configuration, Consumer<URI> openBrowser)
+            throws IOException, InterruptedException {
+        return signInToCatalog(configuration, openBrowser, null);
+    }
+
+    String signInToCatalog(Path configuration, Consumer<URI> openBrowser, CloudPlanRevision expected)
             throws IOException, InterruptedException {
         String client = required(json.readTree(configuration.toFile()).path("installed"), "client_id");
         if (catalogIdToken == null || session == null || !session.clientId().equals(client)
+                || expected != null && !session.canReuse(expected.connectionId(), expected.accountSub(), Instant.now())
                 || !catalogTokenExpiry.isAfter(Instant.now().plusSeconds(60))) {
-            authorize(configuration, openBrowser, null, false, null, true);
+            authorize(configuration, openBrowser, expected, false, null, true);
         }
         return catalogIdToken;
     }
@@ -205,7 +217,7 @@ final class GoogleDrivePlanImport {
         if (source != null && !source.connectionId().equals(clientId)) {
             throw new IOException("Vali sama Google’i kliendi seadistus, millega see plaan imporditi.");
         }
-        if (!usePicker && source != null && session != null && session.canReuse(clientId, source.accountSub(), Instant.now())) {
+        if (!usePicker && !catalogSignIn && source != null && session != null && session.canReuse(clientId, source.accountSub(), Instant.now())) {
             return new Authorization(clientId, session.account(), session.token(), source.fileId(), session.expiresAt());
         }
         var parameters = new HashMap<String, String>();
@@ -322,8 +334,7 @@ final class GoogleDrivePlanImport {
 
     private void checkStatus(int status) throws IOException {
         if (status == 401) {
-            session = null;
-            catalogIdToken = null;
+            clearSession();
         }
         if (status != 200) {
             throw new DriveRequestException(status);

@@ -35,10 +35,12 @@ npx wrangler@4 dev --local --ip 127.0.0.1 --port 8787
 
 Käivita Plaanisepp Java 25-ga (`./gradlew :planner-gui:run`). Kui avad esimest korda **Fail → Tiimi pilveplaanid…**, kinnita kohalik aadress `http://127.0.0.1:8787`. Plaanisepp jätab selle meelde. Aadressi saab vahetada menüüst **Fail → Tiimi kataloogi aadress…**.
 
-1. Ava **Fail → Tiimi pilveplaanid…** ja logi Google’i testkontoga sisse. Kui sellel kontol pole veel liikmesust, kuvab Plaanisepp kopeeritava Google’i kontotunnuse. Lisa see haldurina testfestivali liikmeks. Korda teise kontoga. Konto vahetamiseks käivita testirakendus uuesti.
+1. Ava **Fail → Tiimi pilveplaanid…** ja logi Google’i testkontoga sisse. Kui sellel kontol pole veel liikmesust, kuvab Plaanisepp kopeeritava Google’i kontotunnuse. Lisa see haldurina testfestivali liikmeks. Korda teise kontoga. Konto vahetamiseks vali **Fail → Vaheta Google’i kontot…**. Festivali nime kõrval on näha, kas valitud konto on vaataja või toimetaja.
 2. Ava esimese kontoga testfestivali kaustaga seotud `Pilvekatse` töökoopia. Vali **Tiimi pilveplaanid → Testfestival 2026 → Lisa avatud plaan**. Kataloogi läheb viimase kinnitatud Drive’i versiooni viide.
 3. Ava teise kontoga **Tiimi pilveplaanid → Testfestival 2026 → Pilvekatse → Ava plaan**. Kui failile pole varem luba antud, kuvab Google’i failivalija kataloogis oleva konkreetse faili. Töölauarakendus kontrollib faili kausta ja kontrollsummat.
 
-„Saada pilve” automaatne kataloogiviite uuendamine on eraldi järgmine samm. Kataloogi kaudu avatud plaani saab kohalikult muuta ja Drive’i saata, kuid tiimi loend jääb praegu registreeritud versiooni juurde.
+Kui plaan on kataloogis juba registreeritud, lisab „Saada pilve” pärast kinnitatud Drive’i salvestust uue versiooniviite. Kui kataloog ei vasta, jääb viide töökoopia registrisse ootele. Sama käsk proovib hiljem ootel viiteid samas järjekorras uuesti. Kui pärast Drive’i salvestust pole tehtud uusi muudatusi, proovib kordus üksnes kataloogi uuendada ja uut Drive’i faili ei teki.
 
 Uue kohaliku plaani puhul käivita esmalt **Fail → Saada pilve…**. Plaanisepp salvestab kohaliku töökoopia ja laseb esimesel saatmisel valida Drive’is festivali kausta. Eduka saatmise järel saad valida **Tiimi pilveplaanid → festival → Lisa avatud plaan**. Juba kataloogis olevate plaanide sirvimiseks ja avamiseks võib aktiivne plaan olla ka kohalik.
+
+Kui Drive’i versioon on juba kinnitatud, kuid kataloog jäi ootele vaatajaõiguse tõttu, vali **Fail → Vaheta Google’i kontot…** ning logi sisse festivali toimetajana. Ava sama töökoopia ja vali **Fail → Korda kataloogiuuendust**. See saadab ainult kinnitatud versiooni viite. Drive’i faili ei laeta uuesti üles. Kataloogi rollid ja Google Drive’i failiload on eraldi.

@@ -38,7 +38,7 @@ final class GoogleDrivePlanUpload {
 
     enum Outcome { SENT, ALREADY_CURRENT, OLDER_SNAPSHOT_SENT }
 
-    Outcome upload(Path file, String planName, Path configuration, Consumer<URI> openBrowser)
+    Outcome upload(Path file, String planName, Path configuration, Consumer<URI> openBrowser, String catalogAddress)
             throws IOException, InterruptedException {
         Path lockPath = sibling(file, ".upload.lock");
         try (var channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -46,13 +46,14 @@ final class GoogleDrivePlanUpload {
             if (lock == null) {
                 throw new IOException("Seda töökoopiat saadetakse juba pilve.");
             }
-            return uploadLocked(file, planName, configuration, openBrowser);
+            return uploadLocked(file, planName, configuration, openBrowser, catalogAddress);
         } catch (OverlappingFileLockException exception) {
             throw new IOException("Seda töökoopiat saadetakse juba pilve.");
         }
     }
 
-    private Outcome uploadLocked(Path file, String planName, Path configuration, Consumer<URI> openBrowser)
+    private Outcome uploadLocked(Path file, String planName, Path configuration, Consumer<URI> openBrowser,
+                                 String catalogAddress)
             throws IOException, InterruptedException {
         var repository = LocalPlanWorkingCopyRepository.openDefault();
         var copy = repository.findWorkingCopy(file).orElseThrow(() -> new IOException("Avatud plaani töökoopiat ei leitud."));
@@ -125,7 +126,7 @@ final class GoogleDrivePlanUpload {
         }
         repository.confirmUpload(copy, new CloudPlanRevision(access.clientId(), access.account(),
                 source == null ? parent : source.rootFolderId(), parent, pending.fileId(), pending.planId(), pending.revisionId(),
-                pending.baseFileId(), pending.sha256(), Instant.now()));
+                pending.baseFileId(), pending.sha256(), Instant.now()), catalogAddress);
         clearPending(journal, snapshot);
         return pending.sha256().equals(checksum(file)) ? Outcome.SENT : Outcome.OLDER_SNAPSHOT_SENT;
     }

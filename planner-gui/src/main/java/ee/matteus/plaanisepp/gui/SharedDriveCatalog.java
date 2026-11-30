@@ -74,6 +74,25 @@ final class SharedDriveCatalog {
                 .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build());
     }
 
+    boolean appendIfRegistered(String token, Listing listing, LocalPlanWorkingCopyRepository.CatalogUpdate update)
+            throws IOException, InterruptedException {
+        var festival = listing.festivals().stream()
+                .filter(candidate -> candidate.folderId().equals(update.folderId()))
+                .filter(candidate -> candidate.plans().stream().anyMatch(plan -> plan.planId().equals(update.planId())))
+                .findFirst();
+        if (festival.isEmpty()) {
+            return false;
+        }
+        if (!festival.get().editor()) {
+            throw new IOException("Konto saab festivali plaane vaadata, kuid vajab versiooni lisamiseks toimetajaõigust.");
+        }
+        String body = json.writeValueAsString(Map.of("driveFolderId", update.folderId(), "driveFileId", update.fileId(),
+                "baseFileId", update.baseFileId(), "sha256", update.sha256()));
+        send(request("/v1/festivals/" + festival.get().id() + "/plans/" + update.planId() + "/revisions", token)
+                .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build());
+        return true;
+    }
+
     private HttpRequest.Builder request(String path, String token) {
         return HttpRequest.newBuilder(origin.resolve(path)).timeout(Duration.ofSeconds(20))
                 .header("Authorization", "Bearer " + token).header("User-Agent", "Plaanisepp-Desktop/1");

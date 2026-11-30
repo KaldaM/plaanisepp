@@ -159,6 +159,41 @@ class LocalPlanWorkingCopyRepositoryTest {
         assertEquals("Lahe plaan", files.readMetadata(savedAs).planName());
     }
 
+    @Test
+    void confirmedUploadsQueueCatalogueUpdatesInOrderAcrossRestarts() throws Exception {
+        Path directory = temporaryDirectory.resolve("catalog-outbox");
+        var repository = new LocalPlanWorkingCopyRepository(directory);
+        var copy = repository.createLocalPlan(new EventPlan("Plaan"));
+        Path file = copy.localFile();
+        String address = "http://127.0.0.1:8787";
+        var base = new CloudPlanRevision("client", "account", "root", "folder", "base", "plan",
+                "rev-0", "", "0".repeat(64), Instant.EPOCH);
+        var next = new CloudPlanRevision("client", "account", "root", "folder", "next", "plan",
+                "rev-1", "base", "1".repeat(64), Instant.EPOCH);
+        var newer = new CloudPlanRevision("client", "account", "root", "folder", "newer", "plan",
+                "rev-2", "next", "2".repeat(64), Instant.EPOCH);
+
+        repository.confirmUpload(copy, base, address);
+        copy = repository.findWorkingCopy(file).orElseThrow();
+        assertTrue(copy.catalogOutbox().isEmpty());
+        repository.confirmUpload(copy, next, address);
+        repository.confirmUpload(repository.findWorkingCopy(file).orElseThrow(), newer, address);
+
+        var reopened = new LocalPlanWorkingCopyRepository(directory);
+        var restored = reopened.findWorkingCopy(file).orElseThrow();
+        assertEquals(newer, restored.cloudRevision());
+        assertEquals(java.util.List.of("next", "newer"), restored.catalogOutbox().stream()
+                .map(LocalPlanWorkingCopyRepository.CatalogUpdate::fileId).toList());
+        var first = restored.catalogOutbox().getFirst();
+        assertEquals("base", first.baseFileId());
+        assertEquals(address, first.address());
+        reopened.acknowledgeCatalogUpdate(restored, first);
+
+        var afterRetry = new LocalPlanWorkingCopyRepository(directory).findWorkingCopy(file).orElseThrow();
+        assertEquals(newer, afterRetry.cloudRevision());
+        assertEquals("newer", afterRetry.catalogOutbox().getFirst().fileId());
+    }
+
     private static CloudPlanRevision revision(String hash) {
         return new CloudPlanRevision(
                 "connection-1", "google-subject", "root-1", "festival-1", "file-1",

@@ -151,9 +151,27 @@ final class LocalPlanWorkingCopyRepository {
         return planFileService.readMetadata(copy.localFile()).planName();
     }
 
-    void confirmUpload(WorkingCopy copy, CloudPlanRevision revision) throws IOException {
+    void confirmUpload(WorkingCopy copy, CloudPlanRevision revision, String catalogAddress) throws IOException {
+        var pending = new ArrayList<>(copy.catalogOutbox());
+        if (!catalogAddress.isBlank() && !revision.baseFileId().isBlank()) {
+            pending.add(new CatalogUpdate(catalogAddress, revision.planId(), revision.festivalFolderId(),
+                    revision.fileId(), revision.baseFileId(), revision.sourceSha256()));
+        }
+        updateWorkingCopy(copy, new WorkingCopy(copy.id(), copy.localFile(), revision, false, List.copyOf(pending)));
+    }
+
+    WorkingCopy acknowledgeCatalogUpdate(WorkingCopy copy, CatalogUpdate update) throws IOException {
+        if (copy.catalogOutbox().isEmpty() || !copy.catalogOutbox().getFirst().equals(update)) {
+            throw new IOException("Kataloogi ootel versioonide järjekord muutus.");
+        }
+        var updated = new WorkingCopy(copy.id(), copy.localFile(), copy.cloudRevision(), copy.requiresBaseMap(),
+                List.copyOf(copy.catalogOutbox().subList(1, copy.catalogOutbox().size())));
+        updateWorkingCopy(copy, updated);
+        return updated;
+    }
+
+    private void updateWorkingCopy(WorkingCopy copy, WorkingCopy updated) throws IOException {
         requireKnown(copy);
-        WorkingCopy updated = new WorkingCopy(copy.id(), copy.localFile(), revision, false);
         replace(updated);
         try {
             writeRegistry();
@@ -218,7 +236,15 @@ final class LocalPlanWorkingCopyRepository {
                             Instant.parse(required(properties, prefix + "lastConfirmedExchangeAt"))
                     )
                     : null;
-            result.add(new WorkingCopy(id, localFile, revision, requiresBaseMap));
+            List<CatalogUpdate> outbox = new ArrayList<>();
+            int queued = Integer.parseInt(properties.getProperty(prefix + "catalog.count", "0"));
+            for (int item = 0; item < queued; item++) {
+                String key = prefix + "catalog." + item + ".";
+                outbox.add(new CatalogUpdate(required(properties, key + "address"), required(properties, key + "plan"),
+                        required(properties, key + "folder"), required(properties, key + "file"),
+                        required(properties, key + "base"), required(properties, key + "sha256")));
+            }
+            result.add(new WorkingCopy(id, localFile, revision, requiresBaseMap, List.copyOf(outbox)));
         }
         result.sort(Comparator.comparing(WorkingCopy::id));
         return result;
@@ -234,6 +260,19 @@ final class LocalPlanWorkingCopyRepository {
             properties.setProperty(prefix + "id", copy.id().toString());
             properties.setProperty(prefix + "file", directory.relativize(copy.localFile()).toString());
             properties.setProperty(prefix + "requiresBaseMap", Boolean.toString(copy.requiresBaseMap()));
+            if (!copy.catalogOutbox().isEmpty()) {
+                properties.setProperty(prefix + "catalog.count", Integer.toString(copy.catalogOutbox().size()));
+                for (int item = 0; item < copy.catalogOutbox().size(); item++) {
+                    CatalogUpdate update = copy.catalogOutbox().get(item);
+                    String key = prefix + "catalog." + item + ".";
+                    properties.setProperty(key + "address", update.address());
+                    properties.setProperty(key + "plan", update.planId());
+                    properties.setProperty(key + "folder", update.folderId());
+                    properties.setProperty(key + "file", update.fileId());
+                    properties.setProperty(key + "base", update.baseFileId());
+                    properties.setProperty(key + "sha256", update.sha256());
+                }
+            }
             if (copy.cloudRevision() != null) {
                 CloudPlanRevision revision = copy.cloudRevision();
                 properties.setProperty(prefix + "cloud", "true");
@@ -317,9 +356,16 @@ final class LocalPlanWorkingCopyRepository {
         }
     }
 
-    record WorkingCopy(UUID id, Path localFile, CloudPlanRevision cloudRevision, boolean requiresBaseMap) {
+    record CatalogUpdate(String address, String planId, String folderId, String fileId, String baseFileId, String sha256) {}
+
+    record WorkingCopy(UUID id, Path localFile, CloudPlanRevision cloudRevision, boolean requiresBaseMap,
+                       List<CatalogUpdate> catalogOutbox) {
+        WorkingCopy(UUID id, Path localFile, CloudPlanRevision cloudRevision, boolean requiresBaseMap) {
+            this(id, localFile, cloudRevision, requiresBaseMap, List.of());
+        }
+
         private WorkingCopy withRequiresBaseMap(boolean value) {
-            return new WorkingCopy(id, localFile, cloudRevision, value);
+            return new WorkingCopy(id, localFile, cloudRevision, value, catalogOutbox);
         }
     }
 

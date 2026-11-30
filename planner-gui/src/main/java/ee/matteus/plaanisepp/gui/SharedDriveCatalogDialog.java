@@ -26,7 +26,8 @@ final class SharedDriveCatalogDialog {
 
         var root = new TreeItem<Row>();
         for (var festival : listing.festivals()) {
-            var group = new TreeItem<>(new Row(festival.name(), festival, null));
+            String role = festival.editor() ? "toimetaja" : "vaataja";
+            var group = new TreeItem<>(new Row(festival.name() + " · " + role, festival, null));
             group.setExpanded(true);
             for (var plan : festival.plans()) {
                 String label = plan.conflict() ? plan.name() + " — konflikt · " + plan.fileId() : plan.name();
