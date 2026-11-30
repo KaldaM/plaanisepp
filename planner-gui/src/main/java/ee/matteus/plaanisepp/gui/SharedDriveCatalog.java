@@ -1,0 +1,117 @@
+package ee.matteus.plaanisepp.gui;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+final class SharedDriveCatalog {
+    private final URI origin;
+    private final ObjectMapper json = new ObjectMapper();
+
+    SharedDriveCatalog(String address) {
+        origin = URI.create(address);
+        boolean loopback = "http".equals(origin.getScheme()) && "127.0.0.1".equals(origin.getHost());
+        boolean https = "https".equals(origin.getScheme()) && origin.getHost() != null;
+        if ((!loopback && !https) || origin.getRawUserInfo() != null || origin.getRawQuery() != null
+                || origin.getRawFragment() != null || !List.of("", "/").contains(origin.getPath())) {
+            throw new IllegalArgumentException("Kataloogi aadress peab olema HTTPS-aadress või kohalik http://127.0.0.1 aadress.");
+        }
+    }
+
+    Listing festivals(String token) throws IOException, InterruptedException {
+        JsonNode result = send(request("/v1/festivals", token).GET().build());
+        if (!result.path("festivals").isArray()) {
+            throw new IOException("Ühise kataloogi vastus ei ole korrektne.");
+        }
+        List<Festival> festivals = new ArrayList<>();
+        for (JsonNode festival : result.path("festivals")) {
+            String folder = id(festival, "driveFolderId");
+            List<PlanRef> refs = new ArrayList<>();
+            for (JsonNode plan : festival.path("plans")) {
+                for (JsonNode revision : plan.path("revisions")) {
+                    String digest = revision.path("sha256").asText();
+                    if (!digest.matches("[0-9a-f]{64}")) {
+                        throw new IOException("Kataloog tagastas vigase faili kontrollsumma.");
+                    }
+                    refs.add(new PlanRef(id(plan, "id"), plan.path("name").asText(), folder,
+                            id(revision, "driveFileId"), digest,
+                            "conflict".equals(plan.path("status").asText())));
+                }
+            }
+            festivals.add(new Festival(id(festival, "id"), festival.path("name").asText(), folder,
+                    "editor".equals(festival.path("role").asText()), List.copyOf(refs)));
+        }
+        return new Listing(id(result, "subject"), List.copyOf(festivals));
+    }
+
+    void register(String token, Festival festival, String name, CloudPlanRevision source)
+            throws IOException, InterruptedException {
+        if (!festival.editor() || !festival.folderId().equals(source.festivalFolderId())) {
+            throw new IOException("Plaan peab olema selle festivali Drive’i kaustas.");
+        }
+        String planId = source.planId().equals(source.fileId()) ? UUID.nameUUIDFromBytes(
+                ("plaanisepp:drive:" + source.fileId()).getBytes(StandardCharsets.UTF_8)).toString()
+                : source.planId();
+        if (!validId(planId) || !validId(festival.id())) {
+            throw new IOException("Kataloogi plaani või festivali ID ei ole korrektne.");
+        }
+        String body = json.writeValueAsString(Map.of("name", name, "driveFolderId", source.festivalFolderId(),
+                "driveFileId", source.fileId(), "sha256", source.sourceSha256()));
+        send(request("/v1/festivals/" + festival.id() + "/plans/" + planId, token)
+                .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build());
+    }
+
+    private HttpRequest.Builder request(String path, String token) {
+        return HttpRequest.newBuilder(origin.resolve(path)).timeout(Duration.ofSeconds(20))
+                .header("Authorization", "Bearer " + token).header("User-Agent", "Plaanisepp-Desktop/1");
+    }
+
+    private JsonNode send(HttpRequest request) throws IOException, InterruptedException {
+        try (var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new IOException(switch (response.statusCode()) {
+                    case 401 -> "Kataloogi sisselogimine aegus või klient ei ole lubatud.";
+                    case 404 -> "Festivali ei leitud või kontol puudub muutmisõigus.";
+                    case 409 -> "Plaan on juba teise viitega registreeritud või festivalikaust ei klapi.";
+                    default -> "Kataloogi päring ebaõnnestus (HTTP " + response.statusCode() + ").";
+                });
+            }
+            return json.readTree(response.body());
+        } catch (ConnectException exception) {
+            throw new IOException("Tiimi kataloogiga ei saa ühendust aadressil " + origin
+                    + ". Kontrolli, kas kataloogiteenus töötab.", exception);
+        } catch (HttpTimeoutException exception) {
+            throw new IOException("Tiimi kataloog ei vastanud aadressil " + origin + ".", exception);
+        }
+    }
+
+    private static boolean validId(String value) {
+        return value.matches("[A-Za-z0-9_-]{1,128}");
+    }
+
+    private static String id(JsonNode node, String field) throws IOException {
+        String value = node.path(field).asText();
+        if (!validId(value)) throw new IOException("Kataloog tagastas vigase ID.");
+        return value;
+    }
+
+    record Listing(String subject, List<Festival> festivals) {}
+
+    record Festival(String id, String name, String folderId, boolean editor, List<PlanRef> plans) {}
+
+    record PlanRef(String planId, String name, String folderId, String fileId, String sha256, boolean conflict) {}
+}

@@ -1084,6 +1084,16 @@ public class PlaaniseppApp extends Application {
         MenuItem openDrivePlanItem = new MenuItem("Ava Google Drive’ist…");
         openDrivePlanItem.setOnAction(event -> openDrivePlan());
 
+        MenuItem sharedPlansItem = new MenuItem("Tiimi pilveplaanid…");
+        sharedPlansItem.setOnAction(event -> showSharedDriveCatalog());
+
+        MenuItem catalogAddressItem = new MenuItem("Tiimi kataloogi aadress…");
+        catalogAddressItem.setOnAction(event -> {
+            if (driveWorker == null) {
+                chooseSharedCatalogAddress(sharedCatalogAddress());
+            }
+        });
+
         MenuItem googleConfigurationItem = new MenuItem("Vali Google Drive’i seadistus…");
         googleConfigurationItem.setOnAction(event -> {
             if (driveWorker == null) {
@@ -1139,6 +1149,8 @@ public class PlaaniseppApp extends Application {
                 openPlanItem,
                 openDrivePlanItem,
                 drivePlansItem,
+                sharedPlansItem,
+                catalogAddressItem,
                 googleConfigurationItem,
                 recentPlansItem,
                 new SeparatorMenuItem(),
@@ -14907,6 +14919,13 @@ public class PlaaniseppApp extends Application {
     }
 
     private boolean savePlanToFile(File file) {
+        return savePlanUsing(() -> {
+            planFileSession.save(plan, file);
+            return file;
+        });
+    }
+
+    private boolean savePlanUsing(java.util.concurrent.Callable<File> save) {
         planDocumentState.beginSave();
         updateSaveStatusLabel();
         Dialog<Void> progress = UiTheme.dialog(new Dialog<>());
@@ -14916,10 +14935,9 @@ public class PlaaniseppApp extends Application {
         progress.getDialogPane().setContent(new ProgressBar());
         progress.getDialogPane().getButtonTypes().add(ButtonType.CANCEL);
         progress.getDialogPane().lookupButton(ButtonType.CANCEL).setDisable(true);
-        javafx.concurrent.Task<Void> saveTask = new javafx.concurrent.Task<>() {
-            @Override protected Void call() throws IOException {
-                planFileSession.save(plan, file);
-                return null;
+        javafx.concurrent.Task<File> saveTask = new javafx.concurrent.Task<>() {
+            @Override protected File call() throws Exception {
+                return save.call();
             }
         };
         progress.setOnCloseRequest(event -> { if (!saveTask.isDone()) event.consume(); });
@@ -14932,7 +14950,7 @@ public class PlaaniseppApp extends Application {
         try {
             if (saveTask.getException() != null) throw new IOException(saveTask.getException());
             planDocumentState.saveSucceeded();
-            recentPlanFiles.remember(file);
+            recentPlanFiles.remember(saveTask.getValue());
             markClean();
             return true;
         } catch (IOException exception) {
@@ -15216,20 +15234,32 @@ public class PlaaniseppApp extends Application {
         if (driveWorker != null) {
             return;
         }
-        File local = planFileSession.currentFile();
-        if (local == null || !local.toPath().toAbsolutePath().normalize()
-                .startsWith(LocalPlanWorkingCopyRepository.defaultDirectory().resolve("plans"))) {
-            showInformation("Saada pilve", "Ava esmalt Google Drive’ist imporditud töökoopia.");
-            return;
-        }
-        if (planDocumentState.hasUnsavedChanges() && !savePlan()) {
-            return;
-        }
         File configuration = chooseGoogleConfiguration();
         if (configuration == null) {
             return;
         }
-        Path file = local.toPath().toAbsolutePath().normalize();
+        File local = planFileSession.currentFile();
+        boolean registered;
+        try {
+            registered = isDriveWorkingCopyPath(local)
+                    && LocalPlanWorkingCopyRepository.openDefault().findWorkingCopy(local.toPath()).isPresent();
+        } catch (IOException | RuntimeException failure) {
+            showError("Töökoopiate registrit ei õnnestunud lugeda", failure.getMessage());
+            return;
+        }
+        if (!registered) {
+            if (!savePlanUsing(() -> {
+                var copy = LocalPlanWorkingCopyRepository.openDefault().createLocalPlan(plan);
+                File savedFile = copy.localFile().toFile();
+                planFileSession.useSavedFile(savedFile);
+                return savedFile;
+            })) {
+                return;
+            }
+        } else if (planDocumentState.hasUnsavedChanges() && !savePlan()) {
+            return;
+        }
+        Path file = planFileSession.currentFile().toPath().toAbsolutePath().normalize();
         String planName = plan.name();
         var task = new javafx.concurrent.Task<GoogleDrivePlanUpload.Outcome>() {
             @Override
@@ -15258,6 +15288,126 @@ public class PlaaniseppApp extends Application {
             setDriveStatus(message, false);
         });
     }
+
+    private static boolean isDriveWorkingCopyPath(File file) {
+        return file != null && file.toPath().toAbsolutePath().normalize()
+                .startsWith(LocalPlanWorkingCopyRepository.defaultDirectory().resolve("plans"));
+    }
+
+    private String sharedCatalogAddress() {
+        String environmentAddress = System.getenv("PLAANISEPP_CATALOG_URL");
+        return preferences.get("sharedCatalogAddress", environmentAddress == null ? "" : environmentAddress).strip();
+    }
+
+    private Optional<String> chooseSharedCatalogAddress(String initialAddress) {
+        var dialog = UiTheme.dialog(new TextInputDialog(initialAddress.isBlank()
+                ? "http://127.0.0.1:8787" : initialAddress));
+        dialog.initOwner(stage);
+        dialog.setTitle("Tiimi kataloogi aadress");
+        dialog.setHeaderText("Sisesta tiimi kataloogi aadress");
+        dialog.setContentText("Aadress");
+        Optional<String> result = dialog.showAndWait().map(String::strip);
+        if (result.isEmpty()) {
+            return Optional.empty();
+        }
+        String address = result.get();
+        try {
+            new SharedDriveCatalog(address);
+            preferences.put("sharedCatalogAddress", address);
+            return result;
+        } catch (IllegalArgumentException failure) {
+            showError("Kataloogi aadress ei sobi", failure.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private void showSharedDriveCatalog() {
+        if (driveWorker != null) {
+            return;
+        }
+        String address = sharedCatalogAddress();
+        if (address.isBlank()) {
+            address = chooseSharedCatalogAddress("http://127.0.0.1:8787").orElse("");
+            if (address.isBlank()) {
+                return;
+            }
+        }
+        SharedDriveCatalog catalog;
+        try {
+            catalog = new SharedDriveCatalog(address.strip());
+        } catch (IllegalArgumentException failure) {
+            showError("Kataloogi aadress ei sobi", failure.getMessage());
+            return;
+        }
+        File configuration = chooseGoogleConfiguration();
+        if (configuration == null) {
+            return;
+        }
+        File current = planFileSession.currentFile();
+        Path local = isDriveWorkingCopyPath(current) ? current.toPath().toAbsolutePath().normalize() : null;
+        java.util.function.Consumer<java.net.URI> openBrowser = uri -> getHostServices().showDocument(uri.toString());
+
+        var task = new javafx.concurrent.Task<SharedCatalogSession>() {
+            @Override
+            protected SharedCatalogSession call() throws IOException, InterruptedException {
+                String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
+                var listing = catalog.festivals(token);
+                return new SharedCatalogSession(listing, findCatalogRegistrationSource(local));
+            }
+        };
+        runDriveTask(task, "Avan tiimi kataloogi…", session -> {
+            driveStatusLabel.setVisible(false);
+            var workingCopy = session.source();
+            String folder = workingCopy != null && java.util.Objects.equals(current, planFileSession.currentFile())
+                    ? workingCopy.cloudRevision().festivalFolderId() : "";
+            SharedDriveCatalogDialog.show(stage, session.listing(), folder).ifPresent(choice -> {
+                if (choice.register()) {
+                    if (planDocumentState.hasUnsavedChanges()) {
+                        setDriveStatus("Töökoopial on pilve saatmata muudatusi. Vali esmalt „Saada pilve”.", true);
+                        return;
+                    }
+                    var register = new javafx.concurrent.Task<Void>() {
+                        @Override
+                        protected Void call() throws IOException, InterruptedException {
+                            var repository = LocalPlanWorkingCopyRepository.openDefault();
+                            String title = repository.confirmedPlanName(workingCopy);
+                            CloudPlanRevision source = workingCopy.cloudRevision();
+                            String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
+                            googleDrive.verifyCatalogSource(source);
+                            catalog.register(token, choice.festival(), title, source);
+                            return null;
+                        }
+                    };
+                    runDriveTask(register, "Lisan Drive’i versiooni kataloogi…",
+                            ignored -> setDriveStatus("Plaan lisati festivali kataloogi.", false));
+                } else if (choice.plan() != null) {
+                    var download = new javafx.concurrent.Task<Path>() {
+                        @Override
+                        protected Path call() throws IOException, InterruptedException {
+                            return googleDrive.openCatalogPlan(configuration.toPath(), openBrowser, choice.plan());
+                        }
+                    };
+                    runDriveTask(download, "Avan kataloogis valitud Drive’i versiooni…", this::openImportedDrivePlan);
+                }
+            });
+        });
+    }
+
+    private LocalPlanWorkingCopyRepository.WorkingCopy findCatalogRegistrationSource(Path local) {
+        if (local == null) {
+            return null;
+        }
+        try {
+            return LocalPlanWorkingCopyRepository.openDefault().findWorkingCopy(local)
+                    .filter(copy -> copy.cloudRevision() != null).orElse(null);
+        } catch (IOException exception) {
+            // The local register is only needed to register the open plan.
+            return null;
+        }
+    }
+
+    private record SharedCatalogSession(SharedDriveCatalog.Listing listing,
+                                        LocalPlanWorkingCopyRepository.WorkingCopy source) {}
 
     private void showDrivePlans() {
         if (driveWorker != null) {
@@ -15302,14 +15452,16 @@ public class PlaaniseppApp extends Application {
         };
         String message = copy == null ? "Google Drive: vali brauseris .pplan fail."
                 : "Google Drive: kinnita brauseris plaaniga seotud Google’i konto.";
-        runDriveTask(task, message, path -> {
-            File imported = path.toFile();
-            recentPlanFiles.remember(imported);
-            driveStatusLabel.setVisible(false);
-            if (confirmDiscardUnsavedChanges() && openPlanFile(imported)) {
-                setDriveStatus("Drive’i töökoopia on arvutisse salvestatud.", false);
-            }
-        });
+        runDriveTask(task, message, this::openImportedDrivePlan);
+    }
+
+    private void openImportedDrivePlan(Path path) {
+        File imported = path.toFile();
+        recentPlanFiles.remember(imported);
+        driveStatusLabel.setVisible(false);
+        if (confirmDiscardUnsavedChanges() && openPlanFile(imported)) {
+            setDriveStatus("Drive’i töökoopia on arvutisse salvestatud.", false);
+        }
     }
 
     private <T> void runDriveTask(javafx.concurrent.Task<T> task, String message,

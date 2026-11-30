@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
 
@@ -59,6 +60,11 @@ final class LocalPlanWorkingCopyRepository {
 
     List<WorkingCopy> workingCopies() {
         return List.copyOf(workingCopies);
+    }
+
+    Optional<WorkingCopy> findWorkingCopy(Path file) {
+        Path normalized = file.toAbsolutePath().normalize();
+        return workingCopies.stream().filter(copy -> copy.localFile().equals(normalized)).findFirst();
     }
 
     WorkingCopy createLocalPlan(EventPlan plan) throws IOException {
@@ -135,6 +141,14 @@ final class LocalPlanWorkingCopyRepository {
             return updated;
         }
         return workingCopy;
+    }
+
+    String confirmedPlanName(WorkingCopy copy) throws IOException {
+        requireKnown(copy);
+        if (copy.cloudRevision() == null || !copy.cloudRevision().sourceSha256().equals(sha256(copy.localFile()))) {
+            throw new IOException("Töökoopial on pilve saatmata muudatusi. Vali esmalt „Saada pilve”.");
+        }
+        return planFileService.readMetadata(copy.localFile()).planName();
     }
 
     void confirmUpload(WorkingCopy copy, CloudPlanRevision revision) throws IOException {

@@ -129,6 +129,36 @@ class LocalPlanWorkingCopyRepositoryTest {
         }
     }
 
+    @Test
+    void catalogueUsesConfirmedPlanNameAndRejectsUnsentChanges() throws Exception {
+        Path source = temporaryDirectory.resolve("confirmed.pplan");
+        var plans = new PlanFileService();
+        plans.save(new EventPlan("Pilvekatse3"), source);
+        byte[] bytes = Files.readAllBytes(source);
+        var repository = new LocalPlanWorkingCopyRepository(temporaryDirectory.resolve("catalog-copies"));
+        var copy = repository.importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), revision(sha256(bytes)));
+
+        assertEquals("Pilvekatse3", repository.confirmedPlanName(copy));
+        repository.save(copy, new EventPlan("Pilvekatse4"));
+        assertThrows(java.io.IOException.class, () -> repository.confirmedPlanName(copy));
+    }
+
+    @Test
+    void savedAsInWorkingCopyDirectoryIsNotAlreadyRegistered() throws Exception {
+        Path directory = temporaryDirectory.resolve("working-copies");
+        var repository = new LocalPlanWorkingCopyRepository(directory);
+        Path savedAs = directory.resolve("plans/laheplaan.pplan");
+        var files = new PlanFileService();
+        files.save(new EventPlan("Lahe plaan"), savedAs);
+
+        assertTrue(repository.findWorkingCopy(savedAs).isEmpty());
+        var copy = repository.createLocalPlan(files.load(savedAs));
+        var reopened = new LocalPlanWorkingCopyRepository(directory);
+        assertEquals(copy, reopened.findWorkingCopy(copy.localFile()).orElseThrow());
+        assertTrue(reopened.findWorkingCopy(savedAs).isEmpty());
+        assertEquals("Lahe plaan", files.readMetadata(savedAs).planName());
+    }
+
     private static CloudPlanRevision revision(String hash) {
         return new CloudPlanRevision(
                 "connection-1", "google-subject", "root-1", "festival-1", "file-1",

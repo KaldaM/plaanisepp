@@ -28,6 +28,10 @@ final class PlanFileSession {
 
     void save(EventPlan plan, File file) throws IOException {
         planFileService.save(plan, file.toPath());
+        useSavedFile(file);
+    }
+
+    void useSavedFile(File file) {
         currentFile = file;
         rememberDirectory(file);
     }

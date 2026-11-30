@@ -85,6 +85,25 @@ class GoogleDrivePlanImportTest {
         assertFalse(session.canReuse("client", "account", now.plusSeconds(240)));
     }
 
+    @Test
+    void firstUploadPickerLetsTheUserChooseAFolder() throws IOException {
+        Path configuration = Files.writeString(directory.resolve("client.json"),
+                """
+                {"installed":{"client_id":"example-client","client_secret":"unused-test-value"}}
+                """);
+        assertThrows(IOException.class,
+                () -> new GoogleDrivePlanImport().chooseFestivalFolder(configuration, authorization -> {
+                    var parameters = parameters(authorization);
+                    assertEquals("https://www.googleapis.com/auth/drive.file", parameters.get("scope"));
+                    assertEquals("true", parameters.get("trigger_onepick"));
+                    assertEquals("true", parameters.get("allow_folder_selection"));
+                    assertEquals("application/vnd.google-apps.folder", parameters.get("mimetypes"));
+                    assertFalse(parameters.containsKey("file_ids"));
+                    assertEquals(400, callbackStatus(parameters.get("redirect_uri")
+                            + "?state=" + parameters.get("state") + "&error=access_denied"));
+                }));
+    }
+
     private static Map<String, String> parameters(URI authorization) {
         return Arrays.stream(authorization.getRawQuery().split("&"))
                 .map(pair -> pair.split("=", 2))

@@ -55,39 +55,51 @@ final class GoogleDrivePlanUpload {
     private Outcome uploadLocked(Path file, String planName, Path configuration, Consumer<URI> openBrowser)
             throws IOException, InterruptedException {
         var repository = LocalPlanWorkingCopyRepository.openDefault();
-        var copy = repository.workingCopies().stream()
-                .filter(entry -> entry.localFile().equals(file) && entry.cloudRevision() != null)
-                .findFirst().orElseThrow(() -> new IOException("Ava esmalt Google Drive’ist imporditud töökoopia."));
+        var copy = repository.findWorkingCopy(file).orElseThrow(() -> new IOException("Avatud plaani töökoopiat ei leitud."));
         CloudPlanRevision source = copy.cloudRevision();
         Path journal = sibling(file, ".upload.json");
         Path snapshot = sibling(file, ".upload.pplan");
         Pending pending = Files.exists(journal) ? json.readValue(journal.toFile(), Pending.class) : null;
-        if (pending != null && source.fileId().equals(pending.fileId())) {
+        if (pending != null && source != null && source.fileId().equals(pending.fileId())) {
             clearPending(journal, snapshot);
             pending = null;
         }
         String localHash = checksum(file);
-        if (pending == null && localHash.equals(source.sourceSha256())) {
+        if (pending == null && source != null && localHash.equals(source.sourceSha256())) {
             return Outcome.ALREADY_CURRENT;
         }
-        if (pending != null && (!pending.baseFileId().equals(source.fileId())
+        String baseFileId = source == null ? "" : source.fileId();
+        if (pending != null && (!pending.baseFileId().equals(baseFileId)
                 || !checksum(snapshot).equals(pending.sha256()) || Files.size(snapshot) != pending.size())) {
             throw new IOException("Pooleli jäänud pilvesaatmise andmed ei klapi töökoopia alusversiooniga.");
         }
 
-        var access = drive.authorizeKnownPlan(configuration, openBrowser, source);
-        String parent = source.festivalFolderId();
-        JsonNode folder = null;
-        try {
-            folder = readFestivalFolder(parent, access.token());
-        } catch (GoogleDrivePlanImport.DriveRequestException exception) {
-            if (exception.status() != 403 && exception.status() != 404) {
-                throw exception;
-            }
+        CloudPlanRevision destination = source;
+        if (destination == null && pending != null) {
+            destination = pending.firstUploadDestination();
         }
-        if (folder == null || !folder.path("isAppAuthorized").asBoolean()) {
-            access = drive.authorize(configuration, openBrowser, source);
+        GoogleDrivePlanImport.Authorization access;
+        String parent;
+        JsonNode folder;
+        if (destination == null) {
+            access = drive.chooseFestivalFolder(configuration, openBrowser);
+            parent = access.selectedId();
             folder = readFestivalFolder(parent, access.token());
+        } else {
+            parent = destination.festivalFolderId();
+            access = drive.authorizeKnownPlan(configuration, openBrowser, destination);
+            folder = null;
+            try {
+                folder = readFestivalFolder(parent, access.token());
+            } catch (GoogleDrivePlanImport.DriveRequestException exception) {
+                if (exception.status() != 403 && exception.status() != 404) {
+                    throw exception;
+                }
+            }
+            if (folder == null || !folder.path("isAppAuthorized").asBoolean()) {
+                access = drive.authorize(configuration, openBrowser, destination);
+                folder = readFestivalFolder(parent, access.token());
+            }
         }
         if (!folder.path("isAppAuthorized").asBoolean()
                 || !folder.path("mimeType").asText().equals("application/vnd.google-apps.folder")
@@ -96,7 +108,7 @@ final class GoogleDrivePlanUpload {
             throw new IOException("Selle kontoga ei saa festivalikausta faile lisada.");
         }
         if (pending == null) {
-            pending = stage(file, planName, journal, snapshot, source, access.token());
+            pending = stage(file, planName, journal, snapshot, source, access, parent);
         }
         try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
             var stored = getRevision(client, pending.fileId(), access.token());
@@ -111,8 +123,8 @@ final class GoogleDrivePlanUpload {
                 throw new IOException("Drive’i versiooni kontroll ebaõnnestus. Kohalik töö säilis.");
             }
         }
-        repository.confirmUpload(copy, new CloudPlanRevision(source.connectionId(), source.accountSub(),
-                source.rootFolderId(), parent, pending.fileId(), pending.planId(), pending.revisionId(),
+        repository.confirmUpload(copy, new CloudPlanRevision(access.clientId(), access.account(),
+                source == null ? parent : source.rootFolderId(), parent, pending.fileId(), pending.planId(), pending.revisionId(),
                 pending.baseFileId(), pending.sha256(), Instant.now()));
         clearPending(journal, snapshot);
         return pending.sha256().equals(checksum(file)) ? Outcome.SENT : Outcome.OLDER_SNAPSHOT_SENT;
@@ -126,12 +138,16 @@ final class GoogleDrivePlanUpload {
                 + "?supportsAllDrives=true&fields=mimeType,trashed,isAppAuthorized,capabilities(canAddChildren)", token));
     }
 
-    private Pending stage(Path file, String name, Path journal, Path snapshot, CloudPlanRevision source, String token)
+    private Pending stage(Path file, String name, Path journal, Path snapshot, CloudPlanRevision source,
+                          GoogleDrivePlanImport.Authorization access, String parent)
             throws IOException, InterruptedException {
-        JsonNode base = drive.readJson(drive.get("files/" + source.fileId() + "?" + FILE_FIELDS, token));
-        if (base.path("trashed").asBoolean() || !base.path("parents").path(0).asText().equals(source.festivalFolderId())
-                || !base.path("sha256Checksum").asText().equals(source.sourceSha256())) {
-            throw new IOException("Drive’i alusfail on muutunud või teisaldatud. Ava selle praegune versioon eraldi.");
+        String token = access.token();
+        if (source != null) {
+            JsonNode base = drive.readJson(drive.get("files/" + source.fileId() + "?" + FILE_FIELDS, token));
+            if (base.path("trashed").asBoolean() || !base.path("parents").path(0).asText().equals(parent)
+                    || !base.path("sha256Checksum").asText().equals(source.sourceSha256())) {
+                throw new IOException("Drive’i alusfail on muutunud või teisaldatud. Ava selle praegune versioon eraldi.");
+            }
         }
         String fileId = drive.readJson(drive.get("files/generateIds?count=1&space=drive", token))
                 .path("ids").path(0).asText();
@@ -140,15 +156,18 @@ final class GoogleDrivePlanUpload {
         }
         Files.copy(file, snapshot, StandardCopyOption.REPLACE_EXISTING);
         String revisionId = UUID.randomUUID().toString();
-        String planId = source.planId().equals(source.fileId())
-                ? UUID.nameUUIDFromBytes(("plaanisepp:drive:" + source.fileId()).getBytes(StandardCharsets.UTF_8)).toString()
-                : source.planId();
+        String planId = source == null ? UUID.randomUUID().toString() : source.planId();
+        if (source != null && source.planId().equals(source.fileId())) {
+            planId = UUID.nameUUIDFromBytes(("plaanisepp:drive:" + source.fileId()).getBytes(StandardCharsets.UTF_8))
+                    .toString();
+        }
         String label = name.replaceAll("[\\p{Cntrl}/\\\\]", " ").strip();
         if (label.isBlank()) {
             label = "Plaan";
         }
-        Pending pending = new Pending(fileId, planId, revisionId, source.fileId(), UUID.randomUUID().toString(),
-                checksum(snapshot), Files.size(snapshot), label + " — " + revisionId + ".pplan");
+        Pending pending = new Pending(fileId, planId, revisionId, source == null ? "" : source.fileId(),
+                UUID.randomUUID().toString(), checksum(snapshot), Files.size(snapshot),
+                label + " — " + revisionId + ".pplan", access.clientId(), access.account(), parent);
         Path temporary = Files.createTempFile(journal.getParent(), ".upload-", ".tmp");
         try {
             json.writeValue(temporary.toFile(), pending);
@@ -209,12 +228,24 @@ final class GoogleDrivePlanUpload {
     }
 
     record Pending(String fileId, String planId, String revisionId, String baseFileId,
-                   String operationId, String sha256, long size, String name) {
+                   String operationId, String sha256, long size, String name,
+                   String clientId, String account, String folderId) {
+        CloudPlanRevision firstUploadDestination() throws IOException {
+            if (clientId == null || account == null || folderId == null) {
+                throw new IOException("Pooleli oleva esimese pilvesaatmise sihtkoht puudub.");
+            }
+            return new CloudPlanRevision(clientId, account, folderId, folderId, fileId, planId, revisionId,
+                    "", sha256, Instant.EPOCH);
+        }
+
         Map<String, String> properties() {
-            return Map.of("pplan.kind", "revision", "pplan.contract", "1", "pplan.planId", planId,
-                    "pplan.revisionId", revisionId, "pplan.baseFileId", baseFileId,
-                    "pplan.operationId", operationId, "pplan.sha256", sha256,
-                    "pplan.format", Integer.toString(PlanFileService.CURRENT_FORMAT_VERSION));
+            var properties = new java.util.HashMap<>(Map.of("pplan.kind", "revision", "pplan.contract", "1",
+                    "pplan.planId", planId, "pplan.revisionId", revisionId, "pplan.operationId", operationId,
+                    "pplan.sha256", sha256, "pplan.format", Integer.toString(PlanFileService.CURRENT_FORMAT_VERSION)));
+            if (!baseFileId.isEmpty()) {
+                properties.put("pplan.baseFileId", baseFileId);
+            }
+            return properties;
         }
 
         boolean matches(JsonNode response, String parent) {

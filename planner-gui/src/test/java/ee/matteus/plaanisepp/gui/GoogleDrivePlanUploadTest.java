@@ -11,10 +11,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GoogleDrivePlanUploadTest {
     @Test
+    void firstUploadHasNoBaseAndKeepsItsDestinationAfterRestart() throws Exception {
+        var mapper = new ObjectMapper();
+        var pending = new GoogleDrivePlanUpload.Pending("first-file", "plan", "revision", "",
+                "operation", "1".repeat(64), 42, "Test.pplan", "client", "account", "folder");
+        var restored = mapper.readValue(mapper.writeValueAsBytes(pending), GoogleDrivePlanUpload.Pending.class);
+        var destination = restored.firstUploadDestination();
+
+        assertFalse(restored.properties().containsKey("pplan.baseFileId"));
+        assertEquals("first-file", destination.fileId());
+        assertEquals("folder", destination.festivalFolderId());
+        assertEquals("account", destination.accountSub());
+    }
+
+    @Test
     void retryOnlyAcceptsTheExactStoredRevision() throws Exception {
         var json = new ObjectMapper();
         var staged = new GoogleDrivePlanUpload.Pending("new-id", "plan-id", "revision-id",
-                "base-id", "attempt-id", "1".repeat(64), 42, "Test.pplan");
+                "base-id", "attempt-id", "1".repeat(64), 42, "Test.pplan", "client", "account", "festival-id");
         var recovered = json.readValue(json.writeValueAsBytes(staged), GoogleDrivePlanUpload.Pending.class);
         assertEquals(staged, recovered);
 
