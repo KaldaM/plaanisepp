@@ -118,6 +118,21 @@ async function listFestivals(db, subject) {
   };
 }
 
+async function listWebFestivals(db, subject) {
+  const { festivals } = await listFestivals(db, subject);
+  return {
+    festivals: festivals.map(({ id, name, role, plans }) => ({
+      id, name, role,
+      plans: plans.map(({ id, name, status, revisions }) => ({
+        id, name, status,
+        revisions: revisions.map(({ driveModifiedAt, driveModifiedBy }) => ({
+          driveModifiedAt, driveModifiedBy,
+        })),
+      })),
+    })),
+  };
+}
+
 async function editorFolder(db, festivalId, subject) {
   const festival = await db.prepare(`
     SELECT f.drive_folder_id AS driveFolderId
@@ -247,23 +262,29 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
   return {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path === '/v1/team/config') {
+        return json({ clientId: env.GOOGLE_WEB_CLIENT_ID || null });
+      }
       const match = path.match(/^\/v1\/festivals\/([A-Za-z0-9_-]{1,128})\/plans\/([A-Za-z0-9_-]{1,128})(\/revisions|\/resolve)?$/);
       const list = request.method === 'GET' && path === '/v1/festivals';
+      const webList = request.method === 'GET' && path === '/v1/team/festivals';
       const history = request.method === 'GET' && match?.[3] === '/revisions';
       const resolve = request.method === 'POST' && match?.[3] === '/resolve';
       const write = request.method === 'PUT' && match && match[3] !== '/resolve';
-      if (!list && !history && !resolve && !write) return json({ error: 'not_found' }, 404);
+      if (!list && !webList && !history && !resolve && !write) return json({ error: 'not_found' }, 404);
       const token = request.headers.get('Authorization')?.match(/^Bearer ([\w.-]{1,4096})$/)?.[1];
       if (!token) return json({ error: 'sign_in_required' }, 401);
-      if (!env.GOOGLE_CLIENT_ID || !env.CATALOG) return json({ error: 'catalog_unavailable' }, 503);
+      const audience = webList ? env.GOOGLE_WEB_CLIENT_ID : env.GOOGLE_CLIENT_ID;
+      if (!audience || !env.CATALOG) return json({ error: 'catalog_unavailable' }, 503);
       let identity;
       try {
-        identity = await verifyIdentity(token, env.GOOGLE_CLIENT_ID);
+        identity = await verifyIdentity(token, audience);
       } catch {
         return json({ error: 'invalid_identity' }, 401);
       }
       try {
         if (list) return json(await listFestivals(env.CATALOG, identity.subject));
+        if (webList) return json(await listWebFestivals(env.CATALOG, identity.subject));
         const [, festivalId, planId, revision] = match;
         if (history) return await revisionHistory(env.CATALOG, identity.subject, festivalId, planId);
         if (resolve) return await resolveConflict(env.CATALOG, identity.subject, festivalId, planId, request);

@@ -9,12 +9,13 @@ const migration = ['0001_catalog.sql', '0002_revision_history.sql', '0003_drive_
   .map(name => readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8')).join('\n');
 const fixtureHash = 'a'.repeat(64);
 const audience = 'test-client';
+const webAudience = 'test-web-client';
 const festivalPath = '/v1/festivals/test-festival/plans/test-plan';
 const otherPath = '/v1/festivals/other-festival/plans/other-plan';
 const base = { name: 'Pilvekatse', driveFileId: 'base-file', driveFolderId: 'test-folder', sha256: fixtureHash };
 const left = { driveFileId: 'left-file', baseFileId: 'base-file', driveFolderId: 'test-folder', sha256: 'b'.repeat(64) };
 
-function fixture(t) {
+function fixture(t, verifyIdentity = async token => ({ subject: token, name: token === 'editor-a' ? 'Korraldaja A' : '' })) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(migration);
   sqlite.exec(`
@@ -28,6 +29,7 @@ function fixture(t) {
   t.after(() => sqlite.close());
   const env = {
     GOOGLE_CLIENT_ID: audience,
+    GOOGLE_WEB_CLIENT_ID: webAudience,
     CATALOG: {
       prepare(sql) {
         const statement = sqlite.prepare(sql);
@@ -50,7 +52,7 @@ function fixture(t) {
       },
     },
   };
-  const app = createCatalog(async token => ({ subject: token, name: token === 'editor-a' ? 'Korraldaja A' : '' }));
+  const app = createCatalog(verifyIdentity);
   return (path, user, body, method = body === undefined ? 'GET' : 'PUT') => app.fetch(new Request('https://catalog.example' + path, {
     method,
     headers: {
@@ -60,6 +62,38 @@ function fixture(t) {
     body: body === undefined ? undefined : JSON.stringify(body),
   }), env);
 }
+
+test('browser sign-in returns only the account’s festival metadata and grants no desktop API access', async t => {
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const sign = (subject, client) => new SignJWT({})
+    .setProtectedHeader({ alg: 'RS256' }).setSubject(subject).setIssuer('https://accounts.google.com')
+    .setAudience(client).setExpirationTime('1m').sign(privateKey);
+  const request = fixture(t, (token, client) => verifyGoogleIdentity(token, client, publicKey));
+  const desktop = await sign('editor-a', audience);
+  const browser = await sign('editor-b', webAudience);
+  const outsider = await sign('outsider', webAudience);
+  const path = '/v1/team/festivals';
+
+  assert.deepEqual(await (await request('/v1/team/config')).json(), { clientId: webAudience });
+  assert.equal((await request(festivalPath, desktop, base)).status, 200);
+  assert.equal((await request(otherPath, desktop, {
+    ...base, driveFolderId: 'other-folder', driveFileId: 'other-base',
+  })).status, 200);
+  assert.equal((await request(path)).status, 401);
+  assert.equal((await request(path, desktop)).status, 401);
+  assert.equal((await request('/v1/festivals', browser)).status, 401);
+  assert.equal((await request(festivalPath + '/revisions', browser, left)).status, 401);
+  assert.deepEqual(await (await request(path, outsider)).json(), { festivals: [] });
+
+  const response = await request(path, browser);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(await response.json(), { festivals: [{
+    id: 'test-festival', name: 'Testfestival 2026', role: 'editor',
+    plans: [{ id: 'test-plan', name: 'Pilvekatse', status: 'current',
+      revisions: [{ driveModifiedAt: null, driveModifiedBy: null }] }],
+  }] });
+});
 
 test('only festival members can see private file links, and only editors can add plans', async t => {
   const request = fixture(t);

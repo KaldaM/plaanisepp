@@ -53,3 +53,13 @@ Versiooniajaloo **Tagasi** viib valitud plaani juurde tiimi loendis. Loend ja aj
 **Konflikti lahendamine.** Tiimi loendis vali soovitud konfliktiharu ja vajuta **Jäta haru aktiivseks**. Kataloog võrdleb ekraanil nähtud harusid hetkeseisuga ja kinnitab valiku ainult siis, kui harude hulk pole vahepeal muutunud. Ülejäänud harud jäävad ajalukku ja Drive’i failid säilivad. Kui hiljem saadetakse mõne kõrvalejäetud haru põhjal uus versioon, võib kataloog kuvada uue konflikti.
 
 `POST /v1/festivals/{festivalId}/plans/{planId}/resolve` ootab välju `chosenFileId` ja `expectedHeads`. Ainult festivali toimetaja saab valiku kinnitada. Enne teenuse uuendamist tuleb rakendada uus migratsioon.
+
+## Tiimikataloog brauseris
+
+Veebivaade on Workeri avalehel. See kuvab sisseloginud korraldaja festivalid, plaanid, aktiivsete versioonide muutmisajad ja muutjad. Veebis kasutatakse Google’i identiteeti. Brauseris sisselogimine ei küsi Drive’i faililube.
+
+1. Loo isiklikus Google Cloudi testprojektis eraldi **Web application** tüüpi OAuthi klient. Lisa **Authorized JavaScript origins** väljale `http://localhost` ja `http://localhost:8787`. Sisselogimine kasutab hüpikakna tagasikutset, seega redirect URL-i pole vaja. [Google’i seadistusjuhend](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
+2. Lisa `wrangler.toml` faili `[vars]` jaotisse `GOOGLE_WEB_CLIENT_ID` koos uue kliendi ID-ga. Säilita töölauarakenduse `GOOGLE_CLIENT_ID`. Lisa `[assets]` jaotis näidiskonfiguratsioonist. Veebikliendi saladust ei kasutata.
+3. Käivita või taaskäivita kohalik Worker ja ava `http://localhost:8787/`. Logi mõlema testkontoga sisse ja kontrolli **Testfestival 2026** loendit. Kataloogi liikmesus kasutab samu Google’i kontotunnuseid ja sama kohalikku D1 andmebaasi.
+
+`GET /v1/team/festivals` võtab vastu veebikliendile väljastatud ID-tokeni ja tagastab loendi ilma Drive’i faili ID-de ning kontrollsummadeta. Töölaua API kasutab töölauakliendi ID-tokenit ja jätkab olemasolevate teede kaudu.
