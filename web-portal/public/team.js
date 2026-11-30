@@ -38,7 +38,12 @@ function renderFestival(festival) {
   const plans = element('ul', 'plans');
   for (const plan of festival.plans) {
     const item = element('li', 'plan');
-    item.append(element('h3', 'plan-name', plan.name));
+    const heading = element('div', 'plan-heading');
+    const open = element('a', 'open-plan', 'Ava Plaanisepas');
+    open.href = 'plaanisepp://open/' + encodeURIComponent(festival.id) + '/' + encodeURIComponent(plan.id);
+    open.setAttribute('aria-label', 'Ava Plaanisepas · ' + plan.name);
+    heading.append(element('h3', 'plan-name', plan.name), open);
+    item.append(heading);
     if (plan.status === 'conflict') {
       item.append(element('p', 'conflict', 'Versioonikonflikt · ' + plan.revisions.length + ' haru'));
     }

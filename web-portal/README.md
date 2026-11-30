@@ -63,3 +63,20 @@ Veebivaade on Workeri avalehel. See kuvab sisseloginud korraldaja festivalid, pl
 3. Käivita või taaskäivita kohalik Worker ja ava `http://localhost:8787/`. Logi mõlema testkontoga sisse ja kontrolli **Testfestival 2026** loendit. Kataloogi liikmesus kasutab samu Google’i kontotunnuseid ja sama kohalikku D1 andmebaasi.
 
 `GET /v1/team/festivals` võtab vastu veebikliendile väljastatud ID-tokeni ja tagastab loendi ilma Drive’i faili ID-de ning kontrollsummadeta. Töölaua API kasutab töölauakliendi ID-tokenit ja jätkab olemasolevate teede kaudu.
+
+### „Ava Plaanisepas” kohalik katse Linuxis
+
+Link kannab festivali ja plaani ID-d kujul `plaanisepp://open/<festival>/<plaan>`. Töölauarakendus kasutab oma seadistatud kataloogi, kontrollib valitud Google’i konto liikmesust ning otsib plaani aktiivse versiooni. Kui versioone on mitu, avab see haruvaliku. Link käivitab eraldi akna ja Google’i sisselogimine võib uuesti avaneda.
+
+Ehita hoidla juurkaustas Java 25-ga `./gradlew :planner-gui:packageLinuxAppImage`. Kohalikuks brauserikatseks loo töölauakirje faili `~/.local/share/applications/ee.matteus.PlaaniseppTest.desktop`. Asenda `/absoluutne/tee/hoidlani` tegeliku teega.
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Plaanisepp (kohalik test)
+Exec="/absoluutne/tee/hoidlani/planner-gui/build/jpackage/plaanisepp/bin/plaanisepp" %u
+MimeType=x-scheme-handler/plaanisepp;
+NoDisplay=true
+```
+
+Seo link selle kirjega käsuga `xdg-mime default ee.matteus.PlaaniseppTest.desktop x-scheme-handler/plaanisepp`. Ava veebikataloog ja vajuta plaani juures **Ava Plaanisepas**. Kontrolli, et rakendus avab õige plaani ja konfliktiga plaani puhul küsib, millist haru avada. Paigaldajate automaatne lingiseos lisandub eraldi.

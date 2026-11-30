@@ -276,6 +276,7 @@ public class PlaaniseppApp extends Application {
     private Position selectionBoxStart;
     private Rectangle selectionBox;
     private boolean startupPlanFileProvided;
+    private CatalogPlanLink startupCatalogPlan;
     private boolean quickObjectSearchActive;
     private boolean shiftKeyPressed;
     private long lastShiftPressNanos;
@@ -732,6 +733,8 @@ public class PlaaniseppApp extends Application {
         stage.show();
         if (startupPlanError != null) {
             showError("Plaanifaili avamine ebaõnnestus", startupPlanError);
+        } else if (startupCatalogPlan != null) {
+            Platform.runLater(() -> showSharedDriveCatalog(null, startupCatalogPlan));
         } else if (!startupPlanFileProvided) {
             Platform.runLater(this::showStartupPlanDialog);
         }
@@ -1039,7 +1042,12 @@ public class PlaaniseppApp extends Application {
 
     private String initializePlan() {
         plan = planFactory.createEmptyPlan();
-        Optional<Path> startupPlanFile = StartupPlanFileResolver.resolve(getParameters().getRaw());
+        var arguments = getParameters().getRaw();
+        if (!arguments.isEmpty() && CatalogPlanLink.hasScheme(arguments.getFirst())) {
+            startupCatalogPlan = CatalogPlanLink.parse(arguments.getFirst()).orElse(null);
+            return startupCatalogPlan == null ? "Plaanisepa avamislink ei ole kehtiv." : null;
+        }
+        Optional<Path> startupPlanFile = StartupPlanFileResolver.resolve(arguments);
         startupPlanFileProvided = startupPlanFile.isPresent();
         if (startupPlanFile.isEmpty()) {
             return null;
@@ -15231,6 +15239,12 @@ public class PlaaniseppApp extends Application {
     }
 
     private File chooseGoogleConfiguration() {
+        if (googleDriveConfiguration == null) {
+            String savedPath = preferences.get("googleDriveConfigurationPath", "");
+            if (!savedPath.isBlank()) {
+                googleDriveConfiguration = new File(savedPath);
+            }
+        }
         return googleDriveConfiguration != null && googleDriveConfiguration.isFile()
                 ? googleDriveConfiguration : selectGoogleConfiguration();
     }
@@ -15242,6 +15256,7 @@ public class PlaaniseppApp extends Application {
         File chosen = chooser.showOpenDialog(stage);
         if (chosen != null) {
             googleDriveConfiguration = chosen;
+            preferences.put("googleDriveConfigurationPath", chosen.getAbsolutePath());
         }
         return chosen;
     }
@@ -15427,6 +15442,10 @@ public class PlaaniseppApp extends Application {
     }
 
     private void showSharedDriveCatalog(SharedDriveCatalog.PlanRef previousSelection) {
+        showSharedDriveCatalog(previousSelection, null);
+    }
+
+    private void showSharedDriveCatalog(SharedDriveCatalog.PlanRef previousSelection, CatalogPlanLink link) {
         if (driveWorker != null) {
             return;
         }
@@ -15462,10 +15481,24 @@ public class PlaaniseppApp extends Application {
         };
         runDriveTask(task, "Avan tiimi kataloogi…", session -> {
             driveStatusLabel.setVisible(false);
+            var listing = session.listing();
+            if (link != null) {
+                var match = link.findPlan(listing);
+                if (match.isEmpty()) {
+                    showError("Plaani ei saanud avada", "Plaani ei leitud või sellel kontol pole sellele ligipääsu.");
+                    return;
+                }
+                var festival = match.get();
+                if (festival.plans().size() == 1 && !festival.plans().getFirst().conflict()) {
+                    openCatalogRevision(festival.plans().getFirst(), configuration, openBrowser);
+                    return;
+                }
+                listing = new SharedDriveCatalog.Listing(listing.subject(), List.of(festival));
+            }
             var workingCopy = session.source();
             String folder = workingCopy != null && java.util.Objects.equals(current, planFileSession.currentFile())
                     ? workingCopy.cloudRevision().festivalFolderId() : "";
-            SharedDriveCatalogDialog.show(stage, session.listing(), folder, previousSelection).ifPresent(choice -> {
+            SharedDriveCatalogDialog.show(stage, listing, folder, previousSelection).ifPresent(choice -> {
                 if (choice.register()) {
                     if (planDocumentState.hasUnsavedChanges()) {
                         setDriveStatus("Töökoopial on pilve saatmata muudatusi. Vali esmalt „Saada pilve”.", true);
