@@ -56,13 +56,20 @@ Versiooniajaloo **Tagasi** viib valitud plaani juurde tiimi loendis. Loend ja aj
 
 ## Teenusekontoga lugemine kohalikus testis
 
-Lülita katse sisse ühe festivali jaoks. Jaga selle festivali isiklik testkaust teenusekontole vaatajana. Määra kohaliku Workeri eiratud `.dev.vars` failis `DRIVE_READER_FOLDER_ID` (täpne kausta ID) ja `DRIVE_READER_TOKEN` (teenusekonto lühiajaline Drive’i lugemise pääsutõend). Hoia faili õigused `0600`. Taaskäivita kohalik Worker. Pärast katset eemalda katsefail ja taaskäivita Worker. Kui kausta ID puudub, kasutatakse senist failipõhist avamist.
+Jaga ainult isikliku testfestivali kaust teenusekontole vaatajana. Määra Gitist välja jäetud failis `.dev.vars` õigustega `0600` kaks väärtust, `DRIVE_READER_FOLDER_ID` (täpne kausta ID) ja `DRIVE_READER_ACCOUNT` (teenusekonto e-post). Eemalda vana käsitsi lisatud `DRIVE_READER_TOKEN`. Kui kausta ID puudub, kasutatakse tavakäivitusega senist failipõhist avamist.
+
+Käivita oma arvuti terminalis kaustas `web-portal`. Google Cloud CLI võib olla otsinguteel või kataloogis `~/.local/share/plaanisepp-drive-test/google-cloud-sdk`.
+
+1. Käivita üks kord `npm run drive:login`. Vali Google’i konto, millele on antud selle teenusekonto juures roll **Service Account Token Creator**. Kohalik gcloud hoiab seanssi eraldi profiilis `~/.local/share/plaanisepp-drive-test/config`.
+2. Peata varasem Wrangler ja käivita `npm run dev:drive`. Järgmisel käivitamisel piisab samast käsust, kuni Google nõuab uut sisselogimist. Plaanisepa kontot saab katse ajal eraldi vahetada.
+
+Käivitusskript küsib [Google IAM-ilt](https://docs.cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/generateAccessToken) teenusekontole tunnise `drive.readonly` loa. See kirjutab ajutisse privaatsesse faili ainult kausta ID ja lugemisloa. Viis minutit enne aegumist vahetab skript loa ja muudab `wrangler.toml` muutmisaega, et kohalik Wrangler loeks seaded uuesti. Tõrke korral proovib skript minuti pärast uuesti. Sulgemisel kustutab skript ajutise faili.
 
 Töölaua ID-tokeniga `GET /v1/plans/{planId}/revisions/{fileId}/content` kontrollib festivali liikmesust, kataloogi versiooniviidet ja festivali kausta seost. Enne allalaadimist kontrollib teenus Drive’i faili otsest ülemkausta, prügikasti olekut, failinime, allalaadimisõigust, suurust ja SHA-256 väärtust. Töökoopia import kontrollib faili sisu räsi ka arvutis. Kui saatja ei saa teise korraldaja alusfaili metaandmeid Drive’ist lugeda (403/404), kontrollib sama tee `HEAD`-päring alusversiooni. Drive’i kausta kirjutamine käib kasutaja oma konto kaudu.
 
 1. Ava kontoga B **Fail → Tiimi pilveplaanid… → Testfestival 2026 → Pilvekatse4 → Ava plaan**. Kontrolli olekuribalt teenusekonto kasutamist ning viimati lisatud telki.
 2. Lisa B-ga telk, saada pilve ja oota mõlema kinnitust. Ava uus versioon A-ga ning korda saatmist vastassuunas. Kontrolli, et mõlemad telgid säilivad. Märgi konto valik, kausta lubamine ja üksikfaili valimine eraldi.
-3. Teenusekonto ajutise loa aegumisel uuenda kohalikku pääsutõendit. Kui kataloog keeldub valitud versiooni avamisest, kontrolli festivali liikmesust ja faili kausta.
+3. Ava plaan uuesti pärast teist teadet „Drive’i lugemisluba uuendatud.” ja pärast kataloogi taaskäivitust. Kontrolli, et mõlemal korral avaneks uusim versioon ilma failivalijata.
 
 ## Tiimikataloog brauseris
 

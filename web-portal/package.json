@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "drive:login": "node scripts/dev-drive.js login",
+    "dev:drive": "node scripts/dev-drive.js",
     "prepare:viewer": "node scripts/prepare-viewer.js",
     "test": "node --test"
   },

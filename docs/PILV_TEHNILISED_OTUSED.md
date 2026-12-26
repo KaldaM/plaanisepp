@@ -278,4 +278,12 @@ Teenusekonto kaudu avamisel kontrollib kataloog kasutaja festivali liikmesust, s
 
 Esimesel avamisel katkestas kohalik Worker päringu, sest see ei toetanud ümbersuunamisrežiimi `error`. Režiimiga `manual` võtab teenus vastu ainult Google’i otsevastuse. Paranduse järel kinnitas töölauarakenduse olekuriba teenusekonto kasutamist ja plaanil oli nähtav „Teenusekonto katse”. Teises suunas saatis korraldaja uue versiooni ja teine konto avas selle. Mõlemad katsetelgid olid nähtavad. Kasutaja pidi valima Google’i konto, üksikfaili ega kausta valimist ei küsitud. „Pilvekatse4” kataloogis oli kuus järjestikust versiooni ja ainult viimane oli aktiivne.
 
-Katse hõlmas järjestikust tööd isiklikus testkaustas lühiajalise lugemisloaga. Kõrvalise konto tõrjumist kontrolliti automaattestis. Päriskatses vajavad veel kontrolli loa uuendamine, taaskäivitus ja samaaegne saatmine.
+Katse hõlmas järjestikust tööd isiklikus testkaustas lühiajalise lugemisloaga. Kõrvalise konto tõrjumist kontrolliti automaattestis.
+
+## 15. Kohaliku kataloogi lugemisloa uuendamine
+
+Käivitusega `npm run dev:drive` sai kataloog lugemisloa kohaliku gcloudi profiili kaudu. Kasutaja avas „Pilvekatse4” mõlema katsetelgiga pärast Google’i konto valikut. Kataloogi logis õnnestusid mõlemad versiooni sisupäringud.
+
+Eraldi kohalikus katses lühendasime esimese uuenduse ooteaja kaheksale sekundile. Google IAM väljastas kaks lugemisluba. Wrangler laadis seaded uuesti ning teenusekonto sai nii enne kui ka pärast uuendust lugeda testkausta metaandmeid. Failide lisamise õigus puudus mõlemal korral.
+
+Tunnises katses uuendas skript lugemisluba tavapärase 55 minuti järel ja Wrangler laadis seaded uuesti. Seejärel õnnestusid mõlemad sama versiooni sisupäringud (HTTP 200). Kasutaja nägi „Pilvekatse4” mõlemat telki ilma faili uuesti valimata. Päriskatses vajavad veel kontrolli taaskäivitus ja samaaegne saatmine.
