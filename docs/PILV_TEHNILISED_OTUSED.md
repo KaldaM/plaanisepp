@@ -248,3 +248,34 @@ Praegune töölauavoog kasutab ühes päringus multipart üleslaadimist. Suure f
 Plaanisepp jätab Google’i töölauakliendi JSON-faili asukoha meelde ka järgmiseks käivitamiseks. Faili saab menüüst „Vali Google Drive’i seadistus…” vahetada. Juba ühendatud Drive’i plaani avamine ja pilve saatmine kasutavad sama kehtivat mälus hoitavat seanssi, kui Google’i konto ja OAuthi klient klapivad. Pärast rakenduse sulgemist tuleb uuesti sisse logida.
 
 **Ühise kataloogi teenuse esimene etapp.** Kataloogi teenus, D1 migratsioon ja automaattestid asuvad kataloogis [web-portal](../web-portal/README.md). Teenus kontrollib Google’i identiteeti ja festivali liikmesust, hoiab tööfailide viiteid ning kuvab paralleelsed revisjonid konfliktina. Cloudflare’i testkeskkond ja API ühendamine töölauarakendusega vajavad järgmist etappi. Drive’i failide ligipääs jääb Google’i kehtestada.
+
+## 12. Kahe korraldaja järjestikused muudatused päris Drive’is
+
+Katse toimus isikliku testkausta festivalis „Testfestival 2026” plaaniga „Pilvekatse4”. Mõlemal kontol oli kataloogis toimetajaõigus. Konto vahetamiseks kasutati samas Plaanisepa aknas käsku „Fail → Vaheta Google’i kontot…”.
+
+| Tegevus | Päriskatse tulemus |
+| --- | --- |
+| A avas plaani, lisas telgi ja saatis pilve | Avamisel tuli valida konto. Saatmisel kasutati sama seanssi ja kausta. Drive ja kataloog kinnitasid uue versiooni. |
+| B avas A versiooni ning avas selle kohe uuesti | Esimesel korral tuli valida brauseris fail, teisel korral avanes sama versioon otse. |
+| B lisas telgi ja saatis pilve, A avas selle versiooni | A pidi brauseris faili valima. |
+| A lisas telgi ja saatis pilve, B avas selle versiooni | B pidi brauseris faili valima. Kõik lisatud telgid olid näha. |
+
+Kohalikus kataloogis oli pärast katset neli eri Drive’i faili ühes järjestikuses versiooniahelas ja üks aktiivne versioon. Kataloogi nimi oli „Pilvekatse4”, plaani sisemine nimi „Pilvekatse3”. Need nimed tuleb avamisel ja saatmisel kasutajale üheselt esitada.
+
+`GoogleDrivePlanUpload` loob igale uuele versioonile oma faili ID. `GoogleDrivePlanImport.openCatalogPlan` küsib faili otse ja avab konkreetse faili valija HTTP 403 või 404 korral. Katses ei logitud täpset HTTP olekukoodi. Konto valimist ja failivalikut tuleb mõõta eraldi.
+
+Järgmise lahenduse vastuvõtukatses kordame sama järjestust. Pärast esmast ühendamist peab teine korraldaja saama iga uue versiooni avada kataloogist ilma failivalijata. Mõlemad paralleelsed muudatused peavad säilima ning ligipääs peab piirduma testiks jagatud skeemikaustaga. Taaskäivitust, võrgu katkestamist ja samaaegset saatmist katsetame eraldi.
+
+## 13. Teenusekonto lugemiskatse isiklikus testkaustas
+
+„Testfestival 2026” jagati teenusekontole vaatajaõigusega. Google Cloud Shellis kasutati teenusekonto lühiajalist `drive.readonly` õigusega pääsutõendit. Kaust avanes ja Google tagastas `canAddChildren=false`. Kontode A ja B salvestatud „Pilvekatse4” kaks viimast versiooni sai alla laadida ilma failivalijata. Mõlema faili SHA-256 kontrollsumma kattus kohaliku tiimikataloogi kirjega.
+
+Pärast kausta jagamist saatis korraldaja Plaanisepast uue versiooni. Kohalik kataloog kinnitas viienda faili varasema versiooniahela ainsa aktiivse tipuna. Korduskatses sai teenusekonto lugeda kõiki kolme kontrollitud faili, sealhulgas uut versiooni, ja kõik kolm SHA-256 kontrollsummat klappisid. Ülemkausta päring esimeses katses ja kõrvalkausta päring korduskatses tagastasid HTTP 404. Need tulemused vastavad oodatud ligipääsupiirile eeldusel, et mõlema olemasoleva kausta lingid olid õiged.
+
+## 14. Kahe korraldaja telgikatse tiimikataloogi kaudu
+
+Teenusekonto kaudu avamisel kontrollib kataloog kasutaja festivali liikmesust, seob versiooni selle festivali plaaniga ja võrdleb faili tegelikku ülemkausta festivali seadistatud kaustaga. Töölauarakendus kontrollib allalaaditud faili SHA-256 väärtust. Uue versiooni kirjutab Drive’i korraldaja enda kontoga.
+
+Esimesel avamisel katkestas kohalik Worker päringu, sest see ei toetanud ümbersuunamisrežiimi `error`. Režiimiga `manual` võtab teenus vastu ainult Google’i otsevastuse. Paranduse järel kinnitas töölauarakenduse olekuriba teenusekonto kasutamist ja plaanil oli nähtav „Teenusekonto katse”. Teises suunas saatis korraldaja uue versiooni ja teine konto avas selle. Mõlemad katsetelgid olid nähtavad. Kasutaja pidi valima Google’i konto, üksikfaili ega kausta valimist ei küsitud. „Pilvekatse4” kataloogis oli kuus järjestikust versiooni ja ainult viimane oli aktiivne.
+
+Katse hõlmas järjestikust tööd isiklikus testkaustas lühiajalise lugemisloaga. Kõrvalise konto tõrjumist kontrolliti automaattestis. Päriskatses vajavad veel kontrolli loa uuendamine, taaskäivitus ja samaaegne saatmine.

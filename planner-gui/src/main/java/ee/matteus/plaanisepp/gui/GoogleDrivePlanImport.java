@@ -37,7 +37,7 @@ final class GoogleDrivePlanImport {
     private static final String DRIVE = "https://www.googleapis.com/drive/v3/";
     private static final String SCOPE = "https://www.googleapis.com/auth/drive.file";
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(45);
-    private static final int MAX_DOWNLOAD_BYTES = 110 * 1024 * 1024;
+    static final int MAX_DOWNLOAD_BYTES = 110 * 1024 * 1024;
     private Authorization session;
     private String catalogIdToken;
     private Instant catalogTokenExpiry = Instant.EPOCH;
@@ -76,7 +76,8 @@ final class GoogleDrivePlanImport {
         return catalogIdToken;
     }
 
-    Path openCatalogPlan(Path configuration, Consumer<URI> openBrowser, SharedDriveCatalog.PlanRef reference)
+    Path openCatalogPlan(Path configuration, Consumer<URI> openBrowser, SharedDriveCatalog catalog,
+                         SharedDriveCatalog.PlanRef reference)
             throws IOException, InterruptedException {
         if (session == null) {
             throw new IOException("Logi esmalt ühisesse kataloogi sisse.");
@@ -84,6 +85,12 @@ final class GoogleDrivePlanImport {
         var expected = new CloudPlanRevision(session.clientId(), session.account(), reference.folderId(),
                 reference.folderId(), reference.fileId(), reference.planId(), reference.fileId(),
                 "", reference.sha256(), Instant.now());
+        if (reference.serviceRead()) {
+            String token = signInToCatalog(configuration, openBrowser, expected);
+            byte[] bytes = catalog.readRevision(token, expected, false);
+            return LocalPlanWorkingCopyRepository.openDefault()
+                    .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), expected).localFile();
+        }
         Authorization access = authorizeKnownPlan(configuration, openBrowser, expected);
         try {
             return download(access, null, expected);

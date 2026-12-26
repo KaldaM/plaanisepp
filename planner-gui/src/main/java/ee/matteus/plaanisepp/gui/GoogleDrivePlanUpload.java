@@ -109,6 +109,9 @@ final class GoogleDrivePlanUpload {
             throw new IOException("Selle kontoga ei saa festivalikausta faile lisada.");
         }
         if (pending == null) {
+            if (source != null) {
+                verifyBase(source, access.token(), catalogAddress, configuration, openBrowser);
+            }
             pending = stage(file, planName, journal, snapshot, source, access, parent);
         }
         DriveRevisionDetails details;
@@ -142,17 +145,26 @@ final class GoogleDrivePlanUpload {
                 + "?supportsAllDrives=true&fields=mimeType,trashed,isAppAuthorized,capabilities(canAddChildren)", token));
     }
 
+    private void verifyBase(CloudPlanRevision source, String token, String catalogAddress, Path configuration,
+                            Consumer<URI> openBrowser) throws IOException, InterruptedException {
+        try {
+            JsonNode base = drive.readJson(drive.get("files/" + source.fileId() + "?" + FILE_FIELDS, token));
+            if (base.path("trashed").asBoolean() || !base.path("parents").path(0).asText().equals(source.festivalFolderId())
+                    || !base.path("sha256Checksum").asText().equals(source.sourceSha256())) {
+                throw new IOException("Drive’i alusfail on muutunud või teisaldatud. Ava selle praegune versioon eraldi.");
+            }
+        } catch (GoogleDrivePlanImport.DriveRequestException failure) {
+            if (catalogAddress.isBlank() || (failure.status() != 403 && failure.status() != 404)) throw failure;
+            var catalog = new SharedDriveCatalog(catalogAddress);
+            String identity = drive.signInToCatalog(configuration, openBrowser, source);
+            catalog.readRevision(identity, source, true);
+        }
+    }
+
     private Pending stage(Path file, String name, Path journal, Path snapshot, CloudPlanRevision source,
                           GoogleDrivePlanImport.Authorization access, String parent)
             throws IOException, InterruptedException {
         String token = access.token();
-        if (source != null) {
-            JsonNode base = drive.readJson(drive.get("files/" + source.fileId() + "?" + FILE_FIELDS, token));
-            if (base.path("trashed").asBoolean() || !base.path("parents").path(0).asText().equals(parent)
-                    || !base.path("sha256Checksum").asText().equals(source.sourceSha256())) {
-                throw new IOException("Drive’i alusfail on muutunud või teisaldatud. Ava selle praegune versioon eraldi.");
-            }
-        }
         String fileId = drive.readJson(drive.get("files/generateIds?count=1&space=drive", token))
                 .path("ids").path(0).asText();
         if (!fileId.matches("[A-Za-z0-9_-]+")) {

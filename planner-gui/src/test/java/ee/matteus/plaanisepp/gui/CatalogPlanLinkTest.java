@@ -41,6 +41,6 @@ class CatalogPlanLinkTest {
 
     private static SharedDriveCatalog.PlanRef plan(String planId, String fileId, boolean conflict) {
         return new SharedDriveCatalog.PlanRef(planId, "Plaan", "folder", fileId, "a".repeat(64),
-                conflict, DriveRevisionDetails.UNKNOWN);
+                false, conflict, DriveRevisionDetails.UNKNOWN);
     }
 }

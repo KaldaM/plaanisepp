@@ -16,7 +16,7 @@ const base = { name: 'Pilvekatse', driveFileId: 'base-file', driveFolderId: 'tes
 const left = { driveFileId: 'left-file', baseFileId: 'base-file', driveFolderId: 'test-folder', sha256: 'b'.repeat(64) };
 
 function fixture(t, verifyIdentity = async token => ({ subject: token, name: token === 'editor-a' ? 'Korraldaja A' : '' }),
-                 bindings = {}) {
+                 bindings = {}, driveFetch = fetch) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(migration);
   sqlite.exec(`
@@ -54,7 +54,7 @@ function fixture(t, verifyIdentity = async token => ({ subject: token, name: tok
       },
     },
   };
-  const app = createCatalog(verifyIdentity);
+  const app = createCatalog(verifyIdentity, driveFetch);
   return (path, user, body, method = body === undefined ? 'GET' : 'PUT') => app.fetch(new Request('https://catalog.example' + path, {
     method,
     headers: {
@@ -64,6 +64,63 @@ function fixture(t, verifyIdentity = async token => ({ subject: token, name: tok
     body: body === undefined ? undefined : JSON.stringify(body),
   }), env);
 }
+
+test('a team member can read only a registered revision in the configured Drive folder', async t => {
+  const info = {
+    parents: ['test-folder'], name: 'Pilvekatse3.pplan', trashed: false, size: '4',
+    sha256Checksum: fixtureHash, capabilities: { canDownload: true },
+  };
+  const calls = [];
+  const getDrive = async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer test-reader-token');
+    assert.equal(options.redirect, 'manual');
+    assert.equal(new URL(url).pathname, '/drive/v3/files/base-file');
+    calls.push(url);
+    return url.includes('alt=media') ? new Response('plan') : Response.json(info);
+  };
+  const request = fixture(t, undefined, {
+    DRIVE_READER_FOLDER_ID: 'test-folder', DRIVE_READER_TOKEN: 'test-reader-token',
+  }, getDrive);
+  const path = '/v1/plans/test-plan/revisions/base-file/content';
+  await request(festivalPath, 'editor-a', base);
+  await request(otherPath, 'editor-a', { ...base, driveFolderId: 'other-folder', driveFileId: 'other-file' });
+  assert.equal((await request(path, null)).status, 401);
+  assert.equal((await request(path, 'outsider')).status, 404);
+  assert.equal((await request('/v1/plans/other-plan/revisions/other-file/content', 'editor-a')).status, 404);
+  assert.equal((await request('/v1/plans/other-plan/revisions/base-file/content', 'editor-a')).status, 404);
+  assert.equal((await request('/v1/plans/test-plan/revisions/unregistered/content', 'editor-a')).status, 404);
+  assert.equal(calls.length, 0);
+  const listing = await (await request('/v1/festivals', 'reader')).json();
+  assert.equal(listing.festivals[0].serviceRead, true);
+  const check = await request(path, 'editor-b', undefined, 'HEAD');
+  assert.equal(check.status, 200);
+  assert.equal(check.headers.get('X-Plan-SHA256'), fixtureHash);
+  assert.equal(check.headers.get('X-Plan-Folder'), 'test-folder');
+  assert.equal(calls.length, 1);
+  const download = await request(path, 'reader');
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(await download.text(), 'plan');
+  assert.equal(calls.length, 3);
+  for (const change of [{ parents: ['elsewhere'] }, { trashed: true }, { sha256Checksum: left.sha256 },
+    { name: 'test.txt' }, { capabilities: { canDownload: false } }, { size: '120000000' }]) {
+    const original = { ...info };
+    Object.assign(info, change);
+    assert.equal((await request(path, 'editor-b')).status, change.size ? 413 : 409);
+    Object.assign(info, original);
+  }
+  assert.equal(calls.filter(url => url.includes('alt=media')).length, 1);
+});
+
+test('an expired service credential fails without revealing it or asking for a user file grant', async t => {
+  const request = fixture(t, undefined, {
+    DRIVE_READER_FOLDER_ID: 'test-folder', DRIVE_READER_TOKEN: 'expired-token',
+  }, async () => new Response('expired-token', { status: 401 }));
+  await request(festivalPath, 'editor-a', base);
+  const response = await request('/v1/plans/test-plan/revisions/base-file/content', 'editor-b');
+  assert.equal(response.status, 503);
+  assert.equal(await response.text(), '');
+});
 
 test('only editors can publish a PERMIT snapshot and anyone with its link can view it', async t => {
   const stored = new Map();

@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { readDriveRevision } from './drive-reader.js';
 import { publishView, readSharedView } from './publications.js';
 
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -259,7 +260,7 @@ async function resolveConflict(db, subject, festivalId, planId, request) {
   return json({ driveFileId: chosenFileId });
 }
 
-export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
+export function createCatalog(verifyIdentity = verifyGoogleIdentity, driveFetch = fetch) {
   return {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
@@ -277,11 +278,13 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
       }
       const match = path.match(/^\/v1\/festivals\/([A-Za-z0-9_-]{1,128})\/plans\/([A-Za-z0-9_-]{1,128})(\/revisions|\/resolve)?$/);
       const list = request.method === 'GET' && path === '/v1/festivals';
+      const content = ['GET', 'HEAD'].includes(request.method)
+        && path.match(/^\/v1\/plans\/([A-Za-z0-9_-]{1,128})\/revisions\/([A-Za-z0-9_-]{1,128})\/content$/);
       const webList = request.method === 'GET' && path === '/v1/team/festivals';
       const history = request.method === 'GET' && match?.[3] === '/revisions';
       const resolve = request.method === 'POST' && match?.[3] === '/resolve';
       const write = request.method === 'PUT' && match && match[3] !== '/resolve';
-      if (!list && !webList && !history && !resolve && !write && !publication) return json({ error: 'not_found' }, 404);
+      if (!list && !webList && !history && !resolve && !write && !publication && !content) return json({ error: 'not_found' }, 404);
       const token = request.headers.get('Authorization')?.match(/^Bearer ([\w.-]{1,4096})$/)?.[1];
       if (!token) return json({ error: 'sign_in_required' }, 401);
       const audience = webList ? env.GOOGLE_WEB_CLIENT_ID : env.GOOGLE_CLIENT_ID;
@@ -293,7 +296,14 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity) {
         return json({ error: 'invalid_identity' }, 401);
       }
       try {
-        if (list) return json(await listFestivals(env.CATALOG, identity.subject));
+        if (content) return await readDriveRevision(env, identity.subject, content[1], content[2], request.method, driveFetch);
+        if (list) {
+          const listing = await listFestivals(env.CATALOG, identity.subject);
+          for (const festival of listing.festivals) {
+            if (festival.driveFolderId === env.DRIVE_READER_FOLDER_ID) festival.serviceRead = true;
+          }
+          return json(listing);
+        }
         if (webList) return json(await listWebFestivals(env.CATALOG, identity.subject));
         if (publication) {
           await editorFolder(env.CATALOG, publication[1], identity.subject);

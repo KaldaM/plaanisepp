@@ -15601,7 +15601,7 @@ public class PlaaniseppApp extends Application {
                 }
                 var festival = match.get();
                 if (festival.plans().size() == 1 && !festival.plans().getFirst().conflict()) {
-                    openCatalogRevision(festival.plans().getFirst(), configuration, openBrowser);
+                    openCatalogRevision(catalog, festival.plans().getFirst(), configuration, openBrowser);
                     return;
                 }
                 listing = new SharedDriveCatalog.Listing(listing.subject(), List.of(festival));
@@ -15634,7 +15634,7 @@ public class PlaaniseppApp extends Application {
                 } else if (choice.history()) {
                     showDriveRevisionHistory(catalog, choice, configuration, openBrowser);
                 } else if (choice.plan() != null) {
-                    openCatalogRevision(choice.plan(), configuration, openBrowser);
+                    openCatalogRevision(catalog, choice.plan(), configuration, openBrowser);
                 }
             });
         });
@@ -15688,21 +15688,22 @@ public class PlaaniseppApp extends Application {
                         if (result.back()) {
                             showSharedDriveCatalog(choice.plan());
                         } else {
-                            openCatalogRevision(result.reference(), configuration, openBrowser);
+                            openCatalogRevision(catalog, result.reference(), configuration, openBrowser);
                         }
                     });
         });
     }
 
-    private void openCatalogRevision(SharedDriveCatalog.PlanRef revision, File configuration,
+    private void openCatalogRevision(SharedDriveCatalog catalog, SharedDriveCatalog.PlanRef revision, File configuration,
                                      java.util.function.Consumer<java.net.URI> openBrowser) {
         var download = new javafx.concurrent.Task<Path>() {
             @Override
             protected Path call() throws IOException, InterruptedException {
-                return googleDrive.openCatalogPlan(configuration.toPath(), openBrowser, revision);
+                return googleDrive.openCatalogPlan(configuration.toPath(), openBrowser, catalog, revision);
             }
         };
-        runDriveTask(download, "Avan kataloogis valitud Drive’i versiooni…", this::openImportedDrivePlan);
+        runDriveTask(download, revision.serviceRead() ? "Avan plaani tiimi teenusekonto kaudu…"
+                : "Avan kataloogis valitud Drive’i versiooni…", file -> openImportedDrivePlan(file, revision.serviceRead()));
     }
 
     private LocalPlanWorkingCopyRepository.WorkingCopy findCatalogRegistrationSource(Path local) {
@@ -15768,11 +15769,16 @@ public class PlaaniseppApp extends Application {
     }
 
     private void openImportedDrivePlan(Path path) {
+        openImportedDrivePlan(path, false);
+    }
+
+    private void openImportedDrivePlan(Path path, boolean serviceRead) {
         File imported = path.toFile();
         recentPlanFiles.remember(imported);
         driveStatusLabel.setVisible(false);
         if (confirmDiscardUnsavedChanges() && openPlanFile(imported)) {
-            setDriveStatus("Drive’i töökoopia on arvutisse salvestatud.", false);
+            setDriveStatus(serviceRead ? "Plaan avatud tiimi teenusekonto kaudu. Töökoopia on arvutis."
+                    : "Drive’i töökoopia on arvutisse salvestatud.", false);
         }
     }
 

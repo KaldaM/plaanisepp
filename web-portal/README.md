@@ -54,6 +54,16 @@ Versiooniajaloo **Tagasi** viib valitud plaani juurde tiimi loendis. Loend ja aj
 
 `POST /v1/festivals/{festivalId}/plans/{planId}/resolve` ootab välju `chosenFileId` ja `expectedHeads`. Ainult festivali toimetaja saab valiku kinnitada. Enne teenuse uuendamist tuleb rakendada uus migratsioon.
 
+## Teenusekontoga lugemine kohalikus testis
+
+Lülita katse sisse ühe festivali jaoks. Jaga selle festivali isiklik testkaust teenusekontole vaatajana. Määra kohaliku Workeri eiratud `.dev.vars` failis `DRIVE_READER_FOLDER_ID` (täpne kausta ID) ja `DRIVE_READER_TOKEN` (teenusekonto lühiajaline Drive’i lugemise pääsutõend). Hoia faili õigused `0600`. Taaskäivita kohalik Worker. Pärast katset eemalda katsefail ja taaskäivita Worker. Kui kausta ID puudub, kasutatakse senist failipõhist avamist.
+
+Töölaua ID-tokeniga `GET /v1/plans/{planId}/revisions/{fileId}/content` kontrollib festivali liikmesust, kataloogi versiooniviidet ja festivali kausta seost. Enne allalaadimist kontrollib teenus Drive’i faili otsest ülemkausta, prügikasti olekut, failinime, allalaadimisõigust, suurust ja SHA-256 väärtust. Töökoopia import kontrollib faili sisu räsi ka arvutis. Kui saatja ei saa teise korraldaja alusfaili metaandmeid Drive’ist lugeda (403/404), kontrollib sama tee `HEAD`-päring alusversiooni. Drive’i kausta kirjutamine käib kasutaja oma konto kaudu.
+
+1. Ava kontoga B **Fail → Tiimi pilveplaanid… → Testfestival 2026 → Pilvekatse4 → Ava plaan**. Kontrolli olekuribalt teenusekonto kasutamist ning viimati lisatud telki.
+2. Lisa B-ga telk, saada pilve ja oota mõlema kinnitust. Ava uus versioon A-ga ning korda saatmist vastassuunas. Kontrolli, et mõlemad telgid säilivad. Märgi konto valik, kausta lubamine ja üksikfaili valimine eraldi.
+3. Teenusekonto ajutise loa aegumisel uuenda kohalikku pääsutõendit. Kui kataloog keeldub valitud versiooni avamisest, kontrolli festivali liikmesust ja faili kausta.
+
 ## Tiimikataloog brauseris
 
 Veebivaade on Workeri avalehel. See kuvab sisseloginud korraldaja festivalid, plaanid, aktiivsete versioonide muutmisajad ja muutjad. Veebis kasutatakse Google’i identiteeti. Brauseris sisselogimine ei küsi Drive’i faililube.
