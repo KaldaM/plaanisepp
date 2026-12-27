@@ -47,7 +47,7 @@ final class SharedDriveCatalog {
                         throw new IOException("Kataloog tagastas vigase faili kontrollsumma.");
                     }
                     refs.add(new PlanRef(id(plan, "id"), plan.path("name").asText(), folder,
-                            id(revision, "driveFileId"), digest,
+                            id(revision, "driveFileId"), digest, festival.path("serviceRead").asBoolean(),
                             "conflict".equals(plan.path("status").asText()), DriveRevisionDetails.fromCatalogue(revision)));
                 }
             }
@@ -72,7 +72,8 @@ final class SharedDriveCatalog {
             }
             boolean head = row.path("head").asBoolean();
             var reference = new PlanRef(plan.planId(), plan.name(), festival.folderId(),
-                    id(row, "driveFileId"), digest, row.path("conflict").asBoolean(), DriveRevisionDetails.fromCatalogue(row));
+                    id(row, "driveFileId"), digest, plan.serviceRead(), row.path("conflict").asBoolean(),
+                    DriveRevisionDetails.fromCatalogue(row));
             revisions.add(new Revision(reference, row.path("recordedAt").asText(""),
                     row.path("recordedBy").asText(""), head));
         }
@@ -128,6 +129,52 @@ final class SharedDriveCatalog {
         return true;
     }
 
+    URI publishPermitView(String token, Festival festival, String planJson, byte[] png)
+            throws IOException, InterruptedException {
+        String path = "/v1/festivals/" + festival.id() + "/publications";
+        var body = json.createObjectNode();
+        body.set("plan", json.readTree(planJson));
+        body.put("mapPng", java.util.Base64.getEncoder().encodeToString(png));
+        JsonNode published = send(request(path, token).timeout(Duration.ofSeconds(60)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build());
+        return origin.resolve("/share/" + id(published, "id"));
+    }
+
+    byte[] readRevision(String token, CloudPlanRevision source, boolean metadataOnly)
+            throws IOException, InterruptedException {
+        if (!validId(source.planId()) || !validId(source.fileId())) {
+            throw new IOException("Valitud plaani või versiooni ID on vigane.");
+        }
+        String path = "/v1/plans/" + source.planId() + "/revisions/" + source.fileId() + "/content";
+        var query = request(path, token).timeout(Duration.ofSeconds(60))
+                .method(metadataOnly ? "HEAD" : "GET", HttpRequest.BodyPublishers.noBody()).build();
+        try (var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build()) {
+            var response = client.send(query, HttpResponse.BodyHandlers.ofInputStream());
+            try (var input = response.body()) {
+                if (response.statusCode() != 200) {
+                    throw new IOException(switch (response.statusCode()) {
+                        case 401 -> "Logi tiimi kataloogi uuesti sisse.";
+                        case 404 -> "Sellel kontol pole valitud plaaniversioonile kataloogis ligipääsu.";
+                        case 409 -> "Drive’i fail on muutunud või teisaldatud. Kontrolli plaani asukohta ja versiooni.";
+                        case 413 -> "Drive’i faili suurus ei sobi importimiseks.";
+                        case 503 -> "Kataloogi Drive’i lugemisõigus puudub või on aegunud. Palu halduril ühendust uuendada.";
+                        default -> "Kataloog ei saanud Drive’i faili lugeda (HTTP " + response.statusCode() + ").";
+                    });
+                }
+                if (!source.festivalFolderId().equals(response.headers().firstValue("X-Plan-Folder").orElse(""))
+                        || !source.sourceSha256().equals(response.headers().firstValue("X-Plan-SHA256").orElse(""))) {
+                    throw new IOException("Kataloogi vastus ei vasta valitud plaaniversioonile.");
+                }
+                if (metadataOnly) return new byte[0];
+                byte[] bytes = input.readNBytes(GoogleDrivePlanImport.MAX_DOWNLOAD_BYTES + 1);
+                if (bytes.length == 0 || bytes.length > GoogleDrivePlanImport.MAX_DOWNLOAD_BYTES) {
+                    throw new IOException("Tiimi plaani suurus ei sobi importimiseks.");
+                }
+                return bytes;
+            }
+        }
+    }
+
     private HttpRequest.Builder request(String path, String token) {
         return HttpRequest.newBuilder(origin.resolve(path)).timeout(Duration.ofSeconds(20))
                 .header("Authorization", "Bearer " + token).header("User-Agent", "Plaanisepp-Desktop/1");
@@ -140,6 +187,7 @@ final class SharedDriveCatalog {
                 throw new IOException(switch (response.statusCode()) {
                     case 401 -> "Kataloogi sisselogimine aegus või klient ei ole lubatud.";
                     case 404 -> "Festivali ei leitud või kontol puudub muutmisõigus.";
+                    case 413 -> "Veebivaate pakett on avaldamiseks liiga suur.";
                     case 409 -> request.uri().getPath().endsWith("/resolve")
                             ? "Konfliktiharud muutusid. Ava tiimi plaaniloend uuesti ja tee valik värske seisu põhjal."
                             : "Plaan on juba teise viitega registreeritud või festivalikaust ei klapi.";
@@ -172,5 +220,5 @@ final class SharedDriveCatalog {
     record Revision(PlanRef reference, String recordedAt, String recordedBy, boolean head) {}
 
     record PlanRef(String planId, String name, String folderId, String fileId, String sha256,
-                   boolean conflict, DriveRevisionDetails details) {}
+                   boolean serviceRead, boolean conflict, DriveRevisionDetails details) {}
 }

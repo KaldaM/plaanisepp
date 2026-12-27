@@ -9,12 +9,14 @@ const migration = ['0001_catalog.sql', '0002_revision_history.sql', '0003_drive_
   .map(name => readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8')).join('\n');
 const fixtureHash = 'a'.repeat(64);
 const audience = 'test-client';
+const webAudience = 'test-web-client';
 const festivalPath = '/v1/festivals/test-festival/plans/test-plan';
 const otherPath = '/v1/festivals/other-festival/plans/other-plan';
 const base = { name: 'Pilvekatse', driveFileId: 'base-file', driveFolderId: 'test-folder', sha256: fixtureHash };
 const left = { driveFileId: 'left-file', baseFileId: 'base-file', driveFolderId: 'test-folder', sha256: 'b'.repeat(64) };
 
-function fixture(t) {
+function fixture(t, verifyIdentity = async token => ({ subject: token, name: token === 'editor-a' ? 'Korraldaja A' : '' }),
+                 bindings = {}, driveFetch = fetch) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(migration);
   sqlite.exec(`
@@ -27,7 +29,9 @@ function fixture(t) {
   `);
   t.after(() => sqlite.close());
   const env = {
+    ...bindings,
     GOOGLE_CLIENT_ID: audience,
+    GOOGLE_WEB_CLIENT_ID: webAudience,
     CATALOG: {
       prepare(sql) {
         const statement = sqlite.prepare(sql);
@@ -50,7 +54,7 @@ function fixture(t) {
       },
     },
   };
-  const app = createCatalog(async token => ({ subject: token, name: token === 'editor-a' ? 'Korraldaja A' : '' }));
+  const app = createCatalog(verifyIdentity, driveFetch);
   return (path, user, body, method = body === undefined ? 'GET' : 'PUT') => app.fetch(new Request('https://catalog.example' + path, {
     method,
     headers: {
@@ -60,6 +64,136 @@ function fixture(t) {
     body: body === undefined ? undefined : JSON.stringify(body),
   }), env);
 }
+
+test('a team member can read only a registered revision in the configured Drive folder', async t => {
+  const info = {
+    parents: ['test-folder'], name: 'Pilvekatse3.pplan', trashed: false, size: '4',
+    sha256Checksum: fixtureHash, capabilities: { canDownload: true },
+  };
+  const calls = [];
+  const getDrive = async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer test-reader-token');
+    assert.equal(options.redirect, 'manual');
+    assert.equal(new URL(url).pathname, '/drive/v3/files/base-file');
+    calls.push(url);
+    return url.includes('alt=media') ? new Response('plan') : Response.json(info);
+  };
+  const request = fixture(t, undefined, {
+    DRIVE_READER_FOLDER_ID: 'test-folder', DRIVE_READER_TOKEN: 'test-reader-token',
+  }, getDrive);
+  const path = '/v1/plans/test-plan/revisions/base-file/content';
+  await request(festivalPath, 'editor-a', base);
+  await request(otherPath, 'editor-a', { ...base, driveFolderId: 'other-folder', driveFileId: 'other-file' });
+  assert.equal((await request(path, null)).status, 401);
+  assert.equal((await request(path, 'outsider')).status, 404);
+  assert.equal((await request('/v1/plans/other-plan/revisions/other-file/content', 'editor-a')).status, 404);
+  assert.equal((await request('/v1/plans/other-plan/revisions/base-file/content', 'editor-a')).status, 404);
+  assert.equal((await request('/v1/plans/test-plan/revisions/unregistered/content', 'editor-a')).status, 404);
+  assert.equal(calls.length, 0);
+  const listing = await (await request('/v1/festivals', 'reader')).json();
+  assert.equal(listing.festivals[0].serviceRead, true);
+  const check = await request(path, 'editor-b', undefined, 'HEAD');
+  assert.equal(check.status, 200);
+  assert.equal(check.headers.get('X-Plan-SHA256'), fixtureHash);
+  assert.equal(check.headers.get('X-Plan-Folder'), 'test-folder');
+  assert.equal(calls.length, 1);
+  const download = await request(path, 'reader');
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(await download.text(), 'plan');
+  assert.equal(calls.length, 3);
+  for (const change of [{ parents: ['elsewhere'] }, { trashed: true }, { sha256Checksum: left.sha256 },
+    { name: 'test.txt' }, { capabilities: { canDownload: false } }, { size: '120000000' }]) {
+    const original = { ...info };
+    Object.assign(info, change);
+    assert.equal((await request(path, 'editor-b')).status, change.size ? 413 : 409);
+    Object.assign(info, original);
+  }
+  assert.equal(calls.filter(url => url.includes('alt=media')).length, 1);
+});
+
+test('an expired service credential fails without revealing it or asking for a user file grant', async t => {
+  const request = fixture(t, undefined, {
+    DRIVE_READER_FOLDER_ID: 'test-folder', DRIVE_READER_TOKEN: 'expired-token',
+  }, async () => new Response('expired-token', { status: 401 }));
+  await request(festivalPath, 'editor-a', base);
+  const response = await request('/v1/plans/test-plan/revisions/base-file/content', 'editor-b');
+  assert.equal(response.status, 503);
+  assert.equal(await response.text(), '');
+});
+
+test('only editors can publish a PERMIT snapshot and anyone with its link can view it', async t => {
+  const stored = new Map();
+  const request = fixture(t, undefined, {
+    PUBLICATIONS: {
+      put: (key, value) => stored.set(key, value),
+      get: key => stored.has(key) ? { json: async () => JSON.parse(stored.get(key)) } : null,
+    },
+    ASSETS: { fetch: async () => new Response(
+      '<script type="application/json">__PLAN_DATA__</script><script type="text/plain">__MAP_DATA__</script>') },
+  });
+  const plan = {
+    schemaVersion: 1, profile: 'PERMIT', name: '</script><img src=x> __MAP_DATA__',
+    exportedAt: '2026-11-30T12:00:00Z', pixelsPerMeter: 1,
+    map: { src: '', width: 0, height: 0 }, objects: [], entries: [],
+  };
+  const upload = { plan, mapPng: '' };
+  const path = '/v1/festivals/test-festival/publications';
+  assert.equal((await request(path, null, upload, 'POST')).status, 401);
+  assert.equal((await request(path, 'reader', upload, 'POST')).status, 404);
+  assert.equal((await request(path, 'outsider', upload, 'POST')).status, 404);
+  assert.equal((await request(path, 'editor-a', { ...upload, plan: { ...plan, profile: 'TECHNICIAN' } }, 'POST')).status, 400);
+  assert.equal((await request(path, 'editor-a', { ...upload, plan: { ...plan, notes: 'private' } }, 'POST')).status, 400);
+  const hidden = { id: 'one', name: 'Private', type: 'Telgid', shape: 'rect', visible: false };
+  assert.equal((await request(path, 'editor-a', { ...upload, plan: { ...plan, objects: [hidden] } }, 'POST')).status, 400);
+  assert.equal((await request(path, 'editor-a', { ...upload, mapPng: 'not-an-image' }, 'POST')).status, 400);
+  assert.equal(stored.size, 0);
+
+  const response = await request(path, 'editor-a', upload, 'POST');
+  assert.equal(response.status, 200);
+  const { id } = await response.json();
+  const shared = await request('/share/' + id);
+  assert.equal(shared.status, 200);
+  assert.equal(shared.headers.get('Content-Type'), 'text/html; charset=utf-8');
+  assert.equal(shared.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  assert.match(shared.headers.get('Content-Security-Policy'), /default-src 'none'/);
+  const html = await shared.text();
+  assert.ok(html.includes('\\u003c/script\\u003e\\u003cimg src=x\\u003e __MAP_DATA__'));
+  assert.ok(!html.includes('<img src=x>'));
+  assert.equal((await request('/share/00000000-0000-0000-0000-000000000000')).status, 404);
+});
+
+test('browser sign-in returns only the account’s festival metadata and grants no desktop API access', async t => {
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const sign = (subject, client) => new SignJWT({})
+    .setProtectedHeader({ alg: 'RS256' }).setSubject(subject).setIssuer('https://accounts.google.com')
+    .setAudience(client).setExpirationTime('1m').sign(privateKey);
+  const request = fixture(t, (token, client) => verifyGoogleIdentity(token, client, publicKey));
+  const desktop = await sign('editor-a', audience);
+  const browser = await sign('editor-b', webAudience);
+  const outsider = await sign('outsider', webAudience);
+  const path = '/v1/team/festivals';
+
+  assert.deepEqual(await (await request('/v1/team/config')).json(), { clientId: webAudience });
+  assert.equal((await request(festivalPath, desktop, base)).status, 200);
+  assert.equal((await request(otherPath, desktop, {
+    ...base, driveFolderId: 'other-folder', driveFileId: 'other-base',
+  })).status, 200);
+  assert.equal((await request(path)).status, 401);
+  assert.equal((await request(path, desktop)).status, 401);
+  assert.equal((await request('/v1/festivals', browser)).status, 401);
+  assert.equal((await request(festivalPath + '/revisions', browser, left)).status, 401);
+  assert.deepEqual(await (await request(path, outsider)).json(), { festivals: [] });
+
+  const response = await request(path, browser);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(await response.json(), { festivals: [{
+    id: 'test-festival', name: 'Testfestival 2026', role: 'editor',
+    plans: [{ id: 'test-plan', name: 'Pilvekatse', status: 'current',
+      revisions: [{ driveModifiedAt: null, driveModifiedBy: null }] }],
+  }] });
+});
 
 test('only festival members can see private file links, and only editors can add plans', async t => {
   const request = fixture(t);

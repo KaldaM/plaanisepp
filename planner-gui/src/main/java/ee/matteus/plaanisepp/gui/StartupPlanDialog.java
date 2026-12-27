@@ -1,16 +1,20 @@
 package ee.matteus.plaanisepp.gui;
 
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
@@ -28,6 +32,8 @@ final class StartupPlanDialog {
     static Optional<Choice> show(
             Window owner,
             List<RecentPlan> recentPlans,
+            GoogleDrivePlanImport.AccountInfo account,
+            boolean driveBusy,
             Consumer<String> festivalSummaryHandler,
             Runnable gettingStartedHandler
     ) {
@@ -103,6 +109,25 @@ final class StartupPlanDialog {
                         recentFileTree,
                         new HBox(8, festivalSummaryButton, gettingStartedButton)
                 );
+        Button team = new Button("Tiimi pilveplaanid…");
+        team.setOnAction(event -> dialog.setResult(new Choice(Action.OPEN_TEAM, null)));
+        Button drive = new Button("Ava Google Drive’ist…");
+        drive.setOnAction(event -> dialog.setResult(new Choice(Action.OPEN_DRIVE, null)));
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        Button google = new Button(account == null ? "Logi Google’iga sisse…" : "Google · " + account.label());
+        google.setMnemonicParsing(false);
+        google.setMaxWidth(230);
+        if (account != null) {
+            google.setTooltip(new Tooltip(account.details() + "\nVaheta Google’i kontot…"));
+            google.setAccessibleText(account.label() + " · Vaheta Google’i kontot");
+        }
+        google.setOnAction(event -> dialog.setResult(new Choice(Action.GOOGLE_ACCOUNT, null)));
+        HBox cloud = new HBox(8, team, drive, spacer, google);
+        cloud.setAlignment(Pos.CENTER_LEFT);
+        cloud.setDisable(driveBusy);
+        content.getChildren().addFirst(cloud);
+        content.setMinWidth(560);
         content.setPadding(new Insets(4));
         dialog.getDialogPane().setContent(content);
 
@@ -182,7 +207,10 @@ final class StartupPlanDialog {
     enum Action {
         NEW_PLAN,
         OPEN_RECENT,
-        OPEN_OTHER
+        OPEN_OTHER,
+        OPEN_TEAM,
+        OPEN_DRIVE,
+        GOOGLE_ACCOUNT
     }
 
     record Choice(Action action, Path path) {

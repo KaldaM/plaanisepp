@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -78,11 +79,47 @@ class GoogleDrivePlanImportTest {
     void liveSessionIsReusedOnlyForItsClientAndAccount() {
         Instant now = Instant.EPOCH;
         var session = new GoogleDrivePlanImport.Authorization("client", "account", "unused-token", "file",
-                now.plusSeconds(300));
+                new GoogleDrivePlanImport.AccountInfo("Mari", "mari@example.com", now.plusSeconds(300)));
         assertTrue(session.canReuse("client", "account", now));
         assertFalse(session.canReuse("another-client", "account", now));
         assertFalse(session.canReuse("client", "another-account", now));
         assertFalse(session.canReuse("client", "account", now.plusSeconds(240)));
+    }
+
+    @Test
+    void accountLabelPrefersTheNameAndHandlesMissingProfileFields() {
+        assertEquals("Mari", new GoogleDrivePlanImport.AccountInfo("Mari", "mari@example.com", Instant.EPOCH).label());
+        assertEquals("mari@example.com", new GoogleDrivePlanImport.AccountInfo("", "mari@example.com", Instant.EPOCH).label());
+        assertEquals("Sisse logitud", new GoogleDrivePlanImport.AccountInfo("", "", Instant.EPOCH).label());
+    }
+
+    @Test
+    void accountMenuShowsEachAvailableProfileFieldOnce() {
+        assertEquals("Mari\nmari@example.com",
+                new GoogleDrivePlanImport.AccountInfo("Mari", "mari@example.com", Instant.EPOCH).details());
+        assertEquals("Mari", new GoogleDrivePlanImport.AccountInfo("Mari", "", Instant.EPOCH).details());
+        assertEquals("mari@example.com", new GoogleDrivePlanImport.AccountInfo("", "mari@example.com", Instant.EPOCH).details());
+        assertEquals("Sisse logitud", new GoogleDrivePlanImport.AccountInfo("", "", Instant.EPOCH).details());
+    }
+
+    @Test
+    void accountSelectionOpensTheGoogleAccountPickerWithoutAFileOrCatalog() throws IOException {
+        Path configuration = Files.writeString(directory.resolve("client.json"),
+                """
+                {"installed":{"client_id":"example-client","client_secret":"unused-test-value"}}
+                """);
+        var drive = new GoogleDrivePlanImport();
+        IOException failure = assertThrows(IOException.class, () -> drive.chooseAccount(configuration, authorization -> {
+            var parameters = parameters(authorization);
+            assertEquals("select_account", parameters.get("prompt"));
+            assertEquals("openid profile https://www.googleapis.com/auth/drive.file", parameters.get("scope"));
+            assertFalse(parameters.containsKey("trigger_onepick"));
+            assertFalse(parameters.containsKey("file_ids"));
+            assertEquals(400, callbackStatus(parameters.get("redirect_uri") + "?state=" + parameters.get("state")
+                    + "&error=access_denied"));
+        }));
+        assertTrue(failure.getMessage().contains("katkestati"));
+        assertNull(drive.activeAccount(Instant.now()));
     }
 
     @Test

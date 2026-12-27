@@ -34,9 +34,9 @@ npx wrangler@4 d1 migrations apply plaanisepp-catalog-test --local
 npx wrangler@4 dev --local --ip 127.0.0.1 --port 8787
 ```
 
-Käivita Plaanisepp Java 25-ga (`./gradlew :planner-gui:run`). Kui avad esimest korda **Fail → Tiimi pilveplaanid…**, kinnita kohalik aadress `http://127.0.0.1:8787`. Plaanisepp jätab selle meelde. Aadressi saab vahetada menüüst **Fail → Tiimi kataloogi aadress…**.
+Käivita Plaanisepp Java 25-ga (`./gradlew :planner-gui:run`). Kui avad esimest korda **Fail → Tiimi pilveplaanid…**, kinnita kohalik aadress `http://127.0.0.1:8787`. Plaanisepp jätab selle meelde. Aadressi saab vahetada menüüst **Google → Ühenduse seaded → Tiimi kataloogi aadress…**.
 
-1. Ava **Fail → Tiimi pilveplaanid…** ja logi Google’i testkontoga sisse. Kui sellel kontol pole veel liikmesust, kuvab Plaanisepp kopeeritava Google’i kontotunnuse. Lisa see haldurina testfestivali liikmeks. Korda teise kontoga. Konto vahetamiseks vali **Fail → Vaheta Google’i kontot…**. Festivali nime kõrval on näha, kas valitud konto on vaataja või toimetaja.
+1. Ava **Fail → Tiimi pilveplaanid…** ja logi Google’i testkontoga sisse. Kui sellel kontol pole veel liikmesust, kuvab Plaanisepp kopeeritava Google’i kontotunnuse. Lisa see haldurina testfestivali liikmeks. Korda teise kontoga. Konto vahetamiseks vali **Google → Vaheta Google’i kontot…**. Festivali nime kõrval on näha, kas valitud konto on vaataja või toimetaja.
 2. Ava esimese kontoga testfestivali kaustaga seotud `Pilvekatse` töökoopia. Vali **Tiimi pilveplaanid → Testfestival 2026 → Lisa avatud plaan**. Kataloogi läheb viimase kinnitatud Drive’i versiooni viide.
 3. Ava teise kontoga **Tiimi pilveplaanid → Testfestival 2026 → Pilvekatse → Ava plaan**. Kui failile pole varem luba antud, kuvab Google’i failivalija kataloogis oleva konkreetse faili. Töölauarakendus kontrollib faili kausta ja kontrollsummat.
 
@@ -44,7 +44,7 @@ Kui plaan on kataloogis juba registreeritud, lisab „Saada pilve” pärast kin
 
 Uue kohaliku plaani puhul käivita esmalt **Fail → Saada pilve…**. Plaanisepp salvestab kohaliku töökoopia ja laseb esimesel saatmisel valida Drive’is festivali kausta. Eduka saatmise järel saad valida **Tiimi pilveplaanid → festival → Lisa avatud plaan**. Juba kataloogis olevate plaanide sirvimiseks ja avamiseks võib aktiivne plaan olla ka kohalik.
 
-Kui Drive’i versioon on juba kinnitatud, kuid kataloog jäi ootele vaatajaõiguse tõttu, vali **Fail → Vaheta Google’i kontot…** ning logi sisse festivali toimetajana. Ava sama töökoopia ja vali **Fail → Korda kataloogiuuendust**. See saadab ainult kinnitatud versiooni viite. Drive’i faili ei laeta uuesti üles. Kataloogi rollid ja Google Drive’i failiload on eraldi.
+Kui Drive’i versioon on juba kinnitatud, kuid kataloog jäi ootele vaatajaõiguse tõttu, vali **Google → Vaheta Google’i kontot…** ning logi sisse festivali toimetajana. Ava sama töökoopia ja vali **Google → Uuenda tiimi plaani viidet**. See valik on nähtav siis, kui avatud töökoopial on ootel viiteid. See saadab ainult kinnitatud versiooni viite. Drive’i faili ei laeta uuesti üles. Kataloogi rollid ja Google Drive’i failiload on eraldi.
 
 **Versiooniajalugu.** Vali **Tiimi pilveplaanid → plaan → Versiooniajalugu**. Vaade eristab praegust seisu, konfliktiga harusid ja vanu versioone. Kuvatud aeg on kataloogi lisamise aeg. Lisaja nime kasutame siis, kui Google lisab selle allkirjastatud profiiliteabesse. Varasemate kirjete puuduvaid aegu ja nimesid ei oletata. Valitud revisjon avaneb uue kohaliku töökoopiana. Taastamine uue Drive’i revisjonina on järgmine etapp.
 
@@ -53,3 +53,57 @@ Versiooniajaloo **Tagasi** viib valitud plaani juurde tiimi loendis. Loend ja aj
 **Konflikti lahendamine.** Tiimi loendis vali soovitud konfliktiharu ja vajuta **Jäta haru aktiivseks**. Kataloog võrdleb ekraanil nähtud harusid hetkeseisuga ja kinnitab valiku ainult siis, kui harude hulk pole vahepeal muutunud. Ülejäänud harud jäävad ajalukku ja Drive’i failid säilivad. Kui hiljem saadetakse mõne kõrvalejäetud haru põhjal uus versioon, võib kataloog kuvada uue konflikti.
 
 `POST /v1/festivals/{festivalId}/plans/{planId}/resolve` ootab välju `chosenFileId` ja `expectedHeads`. Ainult festivali toimetaja saab valiku kinnitada. Enne teenuse uuendamist tuleb rakendada uus migratsioon.
+
+## Teenusekontoga lugemine kohalikus testis
+
+Jaga ainult isikliku testfestivali kaust teenusekontole vaatajana. Määra Gitist välja jäetud failis `.dev.vars` õigustega `0600` kaks väärtust, `DRIVE_READER_FOLDER_ID` (täpne kausta ID) ja `DRIVE_READER_ACCOUNT` (teenusekonto e-post). Eemalda vana käsitsi lisatud `DRIVE_READER_TOKEN`. Kui kausta ID puudub, kasutatakse tavakäivitusega senist failipõhist avamist.
+
+Käivita oma arvuti terminalis kaustas `web-portal`. Google Cloud CLI võib olla otsinguteel või kataloogis `~/.local/share/plaanisepp-drive-test/google-cloud-sdk`.
+
+1. Käivita üks kord `npm run drive:login`. Vali Google’i konto, millele on antud selle teenusekonto juures roll **Service Account Token Creator**. Kohalik gcloud hoiab seanssi eraldi profiilis `~/.local/share/plaanisepp-drive-test/config`.
+2. Peata varasem Wrangler ja käivita `npm run dev:drive`. Järgmisel käivitamisel piisab samast käsust, kuni Google nõuab uut sisselogimist. Plaanisepa kontot saab katse ajal eraldi vahetada.
+
+Käivitusskript küsib [Google IAM-ilt](https://docs.cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/generateAccessToken) teenusekontole tunnise `drive.readonly` loa. See kirjutab ajutisse privaatsesse faili ainult kausta ID ja lugemisloa. Viis minutit enne aegumist vahetab skript loa ja muudab `wrangler.toml` muutmisaega, et kohalik Wrangler loeks seaded uuesti. Tõrke korral proovib skript minuti pärast uuesti. Sulgemisel kustutab skript ajutise faili.
+
+Töölaua ID-tokeniga `GET /v1/plans/{planId}/revisions/{fileId}/content` kontrollib festivali liikmesust, kataloogi versiooniviidet ja festivali kausta seost. Enne allalaadimist kontrollib teenus Drive’i faili otsest ülemkausta, prügikasti olekut, failinime, allalaadimisõigust, suurust ja SHA-256 väärtust. Töökoopia import kontrollib faili sisu räsi ka arvutis. Kui saatja ei saa teise korraldaja alusfaili metaandmeid Drive’ist lugeda (403/404), kontrollib sama tee `HEAD`-päring alusversiooni. Drive’i kausta kirjutamine käib kasutaja oma konto kaudu.
+
+1. Ava kontoga B **Fail → Tiimi pilveplaanid… → Testfestival 2026 → Pilvekatse4 → Ava plaan**. Kontrolli olekuribalt teenusekonto kasutamist ning viimati lisatud telki.
+2. Lisa B-ga telk, saada pilve ja oota mõlema kinnitust. Ava uus versioon A-ga ning korda saatmist vastassuunas. Kontrolli, et mõlemad telgid säilivad. Märgi konto valik, kausta lubamine ja üksikfaili valimine eraldi.
+3. Ava plaan uuesti pärast teist teadet „Drive’i lugemisluba uuendatud.” ja pärast kataloogi taaskäivitust. Kontrolli, et mõlemal korral avaneks uusim versioon ilma failivalijata.
+
+## Tiimikataloog brauseris
+
+Veebivaade on Workeri avalehel. See kuvab sisseloginud korraldaja festivalid, plaanid, aktiivsete versioonide muutmisajad ja muutjad. Veebis kasutatakse Google’i identiteeti. Brauseris sisselogimine ei küsi Drive’i faililube.
+
+1. Loo isiklikus Google Cloudi testprojektis eraldi **Web application** tüüpi OAuthi klient. Lisa **Authorized JavaScript origins** väljale `http://localhost` ja `http://localhost:8787`. Sisselogimine kasutab hüpikakna tagasikutset, seega redirect URL-i pole vaja. [Google’i seadistusjuhend](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
+2. Lisa `wrangler.toml` faili `[vars]` jaotisse `GOOGLE_WEB_CLIENT_ID` koos uue kliendi ID-ga. Säilita töölauarakenduse `GOOGLE_CLIENT_ID`. Lisa `[assets]` jaotis näidiskonfiguratsioonist. Veebikliendi saladust ei kasutata.
+3. Käivita või taaskäivita kohalik Worker ja ava `http://localhost:8787/`. Logi mõlema testkontoga sisse ja kontrolli **Testfestival 2026** loendit. Kataloogi liikmesus kasutab samu Google’i kontotunnuseid ja sama kohalikku D1 andmebaasi.
+
+`GET /v1/team/festivals` võtab vastu veebikliendile väljastatud ID-tokeni ja tagastab loendi ilma Drive’i faili ID-de ning kontrollsummadeta. Töölaua API kasutab töölauakliendi ID-tokenit ja jätkab olemasolevate teede kaudu.
+
+### „Ava Plaanisepas” kohalik katse Linuxis
+
+Link kannab festivali ja plaani ID-d kujul `plaanisepp://open/<festival>/<plaan>`. Töölauarakendus kasutab oma seadistatud kataloogi, kontrollib valitud Google’i konto liikmesust ning otsib plaani aktiivse versiooni. Kui versioone on mitu, avab see haruvaliku. Link käivitab eraldi akna ja Google’i sisselogimine võib uuesti avaneda.
+
+Ehita hoidla juurkaustas Java 25-ga `./gradlew :planner-gui:packageLinuxAppImage`. Kohalikuks brauserikatseks loo töölauakirje faili `~/.local/share/applications/ee.matteus.PlaaniseppTest.desktop`. Asenda `/absoluutne/tee/hoidlani` tegeliku teega.
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Plaanisepp (kohalik test)
+Exec="/absoluutne/tee/hoidlani/planner-gui/build/jpackage/plaanisepp/bin/plaanisepp" %u
+MimeType=x-scheme-handler/plaanisepp;
+NoDisplay=true
+```
+
+Seo link selle kirjega käsuga `xdg-mime default ee.matteus.PlaaniseppTest.desktop x-scheme-handler/plaanisepp`. Ava veebikataloog ja vajuta plaani juures **Ava Plaanisepas**. Kontrolli, et rakendus avab õige plaani ja konfliktiga plaani puhul küsib, millist haru avada. Paigaldajate automaatne lingiseos lisandub eraldi.
+
+## Avaliku loataotluse vaate kohalik katse
+
+Lisa isiklikku `wrangler.toml` faili näidiskonfiguratsiooni `[[r2_buckets]]` seos ja jaotisse `[assets]` rida `binding = "ASSETS"`. Käivita `npm run prepare:viewer` ning seejärel kohalik Worker pordil 8787. Käsk kopeerib Workeri veebiressurssidesse sama vaaturi, mida kasutatakse ZIP-ekspordis.
+
+1. Ava Plaanisepas testplaan ning vali **Fail → Avalda veebivaade**. Vali Google’i testkonto ja festival, milles oled toimetaja.
+2. Kontrolli brauseris loataotluse eelvaadet ja kinnita avaldamine. Rakendus näitab jagamislinki. Ava see väljalogitud brauseris ja kontrolli kaarti ning objekte.
+3. Muuda töölauaplaani ja kontrolli, et jagatud link näitab endiselt avaldamise hetke seisu. Uus avaldamine annab uue lingi.
+
+Worker hoiab ekspordiandmeid ja PNG-d ühe objektina privaatses R2 hoidlas. Lingi saanud kasutaja saab vaate avada sisselogimiseta. Kohalik link töötab selles arvutis. Esimene katse toetab kuni 12 MiB JSON-päringut; avaldatud vaadete haldus ja avaliku keskkonna juurutamine on järgmised tööd.

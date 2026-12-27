@@ -31,7 +31,7 @@ class PlanDocumentStateTest {
         PlanDocumentState state = new PlanDocumentState();
 
         assertFalse(state.hasUnsavedChanges());
-        assertEquals("Plaanisepp", state.windowTitle(null));
+        assertEquals("Plaanisepp", state.windowTitle(null, ""));
         assertEquals("Muudatusi pole", state.saveStatusText());
     }
 
@@ -44,7 +44,7 @@ class PlanDocumentStateTest {
         assertTrue(state.hasUnsavedChanges());
         assertEquals(
                 "* Plaanisepp - test.pplan",
-                state.windowTitle(new File("test.pplan"))
+                state.windowTitle(new File("test.pplan"), "")
         );
         assertEquals("Salvestamata muudatused", state.saveStatusText());
     }
@@ -57,7 +57,14 @@ class PlanDocumentStateTest {
         state.markClean();
 
         assertFalse(state.hasUnsavedChanges());
-        assertEquals("Plaanisepp - test.pplan", state.windowTitle(new File("test.pplan")));
+        assertEquals("Plaanisepp - test.pplan", state.windowTitle(new File("test.pplan"), ""));
         assertEquals("Muudatusi pole", state.saveStatusText());
+    }
+
+    @Test
+    void accountPrecedesTheWorkingCopyFilenameAndKeepsTheUnsavedMarker() {
+        var state = new PlanDocumentState();
+        state.markDirty();
+        assertEquals("* Plaanisepp · Mari - test.pplan", state.windowTitle(new File("test.pplan"), "Mari"));
     }
 }

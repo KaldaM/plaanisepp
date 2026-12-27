@@ -37,7 +37,7 @@ final class GoogleDrivePlanImport {
     private static final String DRIVE = "https://www.googleapis.com/drive/v3/";
     private static final String SCOPE = "https://www.googleapis.com/auth/drive.file";
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(45);
-    private static final int MAX_DOWNLOAD_BYTES = 110 * 1024 * 1024;
+    static final int MAX_DOWNLOAD_BYTES = 110 * 1024 * 1024;
     private Authorization session;
     private String catalogIdToken;
     private Instant catalogTokenExpiry = Instant.EPOCH;
@@ -54,10 +54,19 @@ final class GoogleDrivePlanImport {
         return download(authorizeKnownPlan(configuration, openBrowser, copy.cloudRevision()), copy, null);
     }
 
-    void clearSession() {
+    private void clearSession() {
         session = null;
         catalogIdToken = null;
         catalogTokenExpiry = Instant.EPOCH;
+    }
+
+    AccountInfo activeAccount(Instant now) {
+        return session != null && session.identity().expiresAt().isAfter(now) ? session.identity() : null;
+    }
+
+    void chooseAccount(Path configuration, Consumer<URI> openBrowser) throws IOException, InterruptedException {
+        // Always show the account picker. The existing session survives a cancelled selection.
+        authorize(configuration, openBrowser, null, false, null, true);
     }
 
     String signInToCatalog(Path configuration, Consumer<URI> openBrowser)
@@ -76,7 +85,8 @@ final class GoogleDrivePlanImport {
         return catalogIdToken;
     }
 
-    Path openCatalogPlan(Path configuration, Consumer<URI> openBrowser, SharedDriveCatalog.PlanRef reference)
+    Path openCatalogPlan(Path configuration, Consumer<URI> openBrowser, SharedDriveCatalog catalog,
+                         SharedDriveCatalog.PlanRef reference)
             throws IOException, InterruptedException {
         if (session == null) {
             throw new IOException("Logi esmalt ühisesse kataloogi sisse.");
@@ -84,6 +94,12 @@ final class GoogleDrivePlanImport {
         var expected = new CloudPlanRevision(session.clientId(), session.account(), reference.folderId(),
                 reference.folderId(), reference.fileId(), reference.planId(), reference.fileId(),
                 "", reference.sha256(), Instant.now());
+        if (reference.serviceRead()) {
+            String token = signInToCatalog(configuration, openBrowser, expected);
+            byte[] bytes = catalog.readRevision(token, expected, false);
+            return LocalPlanWorkingCopyRepository.openDefault()
+                    .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), expected).localFile();
+        }
         Authorization access = authorizeKnownPlan(configuration, openBrowser, expected);
         try {
             return download(access, null, expected);
@@ -219,7 +235,7 @@ final class GoogleDrivePlanImport {
             throw new IOException("Vali sama Google’i kliendi seadistus, millega see plaan imporditi.");
         }
         if (!usePicker && !catalogSignIn && source != null && session != null && session.canReuse(clientId, source.accountSub(), Instant.now())) {
-            return new Authorization(clientId, session.account(), session.token(), source.fileId(), session.expiresAt());
+            return new Authorization(clientId, session.account(), session.token(), source.fileId(), session.identity());
         }
         var parameters = new HashMap<String, String>();
         String verifier = randomToken();
@@ -288,7 +304,7 @@ final class GoogleDrivePlanImport {
         JsonNode credentials = readJson(tokenRequest);
         String token = required(credentials, "access_token");
 
-        JsonNode user = readJson(get("about?fields=user(permissionId)", token)).path("user");
+        JsonNode user = readJson(get("about?fields=user(permissionId,displayName,emailAddress)", token)).path("user");
         String account = required(user, "permissionId");
         if (source != null && !source.accountSub().equals(account)) {
             throw new IOException("Vali sama Google’i konto, millega plaan imporditi.");
@@ -306,14 +322,27 @@ final class GoogleDrivePlanImport {
             catalogIdToken = null;
         }
         long lifetime = Math.clamp(credentials.path("expires_in").asLong(), 0, 3600);
-        session = new Authorization(clientId, account, token, picked.fileId(), Instant.now().plusSeconds(lifetime));
+        var identity = new AccountInfo(user.path("displayName").asText("").strip(),
+                user.path("emailAddress").asText("").strip(), Instant.now().plusSeconds(lifetime));
+        session = new Authorization(clientId, account, token, picked.fileId(), identity);
         return session;
     }
 
-    record Authorization(String clientId, String account, String token, String selectedId, Instant expiresAt) {
+    record AccountInfo(String name, String email, Instant expiresAt) {
+        String label() {
+            if (!name.isBlank()) return name;
+            return email.isBlank() ? "Sisse logitud" : email;
+        }
+
+        String details() {
+            return name.isBlank() || email.isBlank() ? label() : name + "\n" + email;
+        }
+    }
+
+    record Authorization(String clientId, String account, String token, String selectedId, AccountInfo identity) {
         boolean canReuse(String expectedClient, String expectedAccount, Instant now) {
             return clientId.equals(expectedClient) && account.equals(expectedAccount)
-                    && expiresAt.isAfter(now.plusSeconds(60));
+                    && identity.expiresAt().isAfter(now.plusSeconds(60));
         }
 
         @Override

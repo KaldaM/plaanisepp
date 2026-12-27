@@ -18,6 +18,12 @@ Säilitame Java desktopi, `.pplan` failid ja olemasoleva veebieksportija. Google
 
 ## 2. Kasutaja töövood
 
+**Avavaade:** „Tiimi pilveplaanid…” avab festivali plaanid ja küsib vajaduse korral Google’i kontot. „Ava Google Drive’ist…” laseb valida üksiku faili. Sisse saab logida ka eraldi. Hiljutisi plaane ja kohalikke faile saab avada ilma Google’ita.
+
+**Google’i konto olekuribal:** vajuta akna paremas alanurgas Google’i nupule või liigu sellele klahviga `Tab` ja vajuta tühikuklahvi. Menüüst saab sisse logida, vaadata aktiivse konto nime ja Google’i tagastatud e-posti aadressi ning vahetada kontot. Konto valik kehtib selles aknas. „Tiimi pilveplaanid…” näitab tiimi kataloogi, „Ava Google Drive’ist…” avab failivalija ja „Drive’i töökoopiad…” näitab selle arvutiga seotud plaane. Kui versioon jõudis Drive’i, kuid selle viide jäi tiimi kataloogi saatmata, ilmub selle töökoopia Google’i menüüsse „Uuenda tiimi plaani viidet”. Edaspidi võiks siin näidata ka avatud plaani saatmata muudatusi ja lahendamata konflikti.
+
+**Google → Ühenduse seaded:** tiimi kataloogi aadress määrab, millisest serverist küsitakse festivalide ja plaaniversioonide loendit. Sisselogimise JSON-fail määrab Plaanisepa Google’i töölauakliendi. Seda faili vajab praegune testversioon esmasel seadistamisel või kliendi vahetamisel. Igapäevasel kontovahetusel vali „Vaheta Google’i kontot…”.
+
 **Kohalik kasutus:** programmi avamine ning kohalike plaanide loomine ja muutmine ei nõua sisselogimist. „Uus plaan” pakub „Ainult selles arvutis” (vaikimisi) või „Ühenda pilvega”. Pilve valikul küsitakse Google’i kontot, ühendust ja festivali. Võrguvea korral säilib loodud kohalik plaan ning pilveühenduse saab hiljem lõpule viia.
 
 **Pilveplaanid:** avavaates on „Pilveplaanid”, konto ja ühenduse nimi (arenduses „Isiklik testpilv”). Festivalide loendis kuvatakse plaanid, viimase teadaoleva pilvemuudatuse aeg, võimalusel muutja, kohaliku koopia olemasolu ja sünkroonimise seis. Nupp „Värskenda” küsib uut seisu; offline-loend näitab viimase kontrolli aega.

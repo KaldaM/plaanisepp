@@ -186,6 +186,13 @@
 .ui-surface .icon-button:pressed, .ui-surface .disclosure-button:pressed { -fx-background-color: -ui-pressed; }
 .ui-surface .resize-handle { -fx-background-color: -ui-hover; -fx-text-fill: -ui-muted; -fx-font-size: 9; -fx-padding: 1 0; }
 .ui-surface.status-bar { -fx-padding: 5 10; -fx-spacing: 12; -fx-border-color: -ui-border transparent transparent transparent; }
+.ui-surface .google-account { -fx-background-color: transparent; -fx-border-color: -ui-border; -fx-border-radius: 4; -fx-background-radius: 4; -fx-padding: 0; -fx-cursor: hand; }
+.ui-surface .google-account > .label { -fx-padding: 2 6; -fx-font-weight: bold; -fx-text-fill: -ui-text; }
+.ui-surface .google-account > .arrow-button { -fx-padding: 0 7 0 2; }
+.ui-surface .google-account > .arrow-button > .arrow { -fx-background-color: -ui-accent; -fx-rotate: 180; }
+.ui-surface .google-account:hover, .ui-surface .google-account:showing { -fx-background-color: -ui-hover; }
+.ui-surface .google-account:focused { -fx-border-color: -ui-accent; }
+.context-menu .menu-item.google-profile:disabled { -fx-opacity: 1; -fx-padding: 8 10; -fx-background-color: -ui-panel; }
 .ui-surface .save-status { -fx-font-weight: bold; -fx-text-fill: -ui-success; }
 .ui-surface .save-status:unsaved { -fx-text-fill: -ui-warning; }
 .ui-surface .save-status:save-error { -fx-text-fill: -ui-error; }
