@@ -80,7 +80,7 @@ function readRevision(body) {
   return { ...body, driveModifiedAt, driveModifiedBy };
 }
 
-async function listFestivals(db, subject) {
+async function listFestivals(db, subject, planId = null) {
   const { results } = await db.prepare(`
     SELECT f.id AS festivalId, f.name AS festivalName, f.drive_folder_id AS driveFolderId, m.role,
            p.id AS planId, p.name AS planName, r.drive_file_id AS driveFileId, r.sha256,
@@ -89,9 +89,9 @@ async function listFestivals(db, subject) {
       LEFT JOIN plans p ON p.festival_id = f.id
       LEFT JOIN catalog_active_heads h ON h.plan_id = p.id
       LEFT JOIN plan_revisions r ON r.plan_id = h.plan_id AND r.drive_file_id = h.drive_file_id
-     WHERE m.google_subject = ?
+     WHERE m.google_subject = ? ${planId === null ? '' : 'AND p.id = ?'}
      ORDER BY f.name, f.id, p.name, p.id, r.drive_file_id
-  `).bind(subject).all();
+  `).bind(...(planId === null ? [subject] : [subject, planId])).all();
   const festivals = new Map();
   for (const row of results) {
     if (!festivals.has(row.festivalId)) {
@@ -218,14 +218,15 @@ async function appendRevision(db, { subject, name: recordedBy }, festivalId, pla
   `).bind(body.driveFileId, body.sha256, new Date().toISOString(), recordedBy || null,
     body.driveModifiedAt, body.driveModifiedBy, planId, festivalId, body.baseFileId).run();
   const saved = await db.prepare(`
-    SELECT r.base_file_id AS baseFileId, r.sha256
+    SELECT r.base_file_id AS baseFileId, r.sha256,
+           (SELECT COUNT(*) FROM catalog_active_heads h WHERE h.plan_id = p.id) AS activeCount
       FROM plan_revisions r JOIN plans p ON p.id = r.plan_id
      WHERE p.id = ? AND p.festival_id = ? AND r.drive_file_id = ?
   `).bind(planId, festivalId, body.driveFileId).first();
   if (saved?.baseFileId !== body.baseFileId || saved?.sha256 !== body.sha256) {
     throw new RequestError(409, 'revision_conflict');
   }
-  return json({ driveFileId: body.driveFileId });
+  return json({ driveFileId: body.driveFileId, conflict: saved.activeCount > 1 });
 }
 
 async function resolveConflict(db, subject, festivalId, planId, request) {
@@ -298,7 +299,9 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity, driveFetch 
       try {
         if (content) return await readDriveRevision(env, identity.subject, content[1], content[2], request.method, driveFetch);
         if (list) {
-          const listing = await listFestivals(env.CATALOG, identity.subject);
+          const planId = new URL(request.url).searchParams.get('planId');
+          if (planId !== null && !validId(planId)) return json({ error: 'invalid_plan_id' }, 400);
+          const listing = await listFestivals(env.CATALOG, identity.subject, planId);
           for (const festival of listing.festivals) {
             if (festival.driveFolderId === env.DRIVE_READER_FOLDER_ID) festival.serviceRead = true;
           }

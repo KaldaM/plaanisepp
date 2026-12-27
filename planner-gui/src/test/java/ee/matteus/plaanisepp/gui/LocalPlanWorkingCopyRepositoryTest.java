@@ -6,11 +6,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -194,6 +197,81 @@ class LocalPlanWorkingCopyRepositoryTest {
         var afterRetry = new LocalPlanWorkingCopyRepository(directory).findWorkingCopy(file).orElseThrow();
         assertEquals(newer, afterRetry.cloudRevision());
         assertEquals("newer", afterRetry.catalogOutbox().getFirst().fileId());
+    }
+
+    @Test
+    void twoWindowsKeepBothUploadsWhenTheSecondFinishesWithAnOlderRegistry() throws Exception {
+        var first = new LocalPlanWorkingCopyRepository(temporaryDirectory);
+        var a = first.createLocalPlan(new EventPlan("Katse C"));
+        var b = first.createLocalPlan(new EventPlan("Katse D"));
+        var base = revision("a".repeat(64));
+        first.confirmUpload(a, base, "", DriveRevisionDetails.UNKNOWN);
+        first.confirmUpload(b, base, "", DriveRevisionDetails.UNKNOWN);
+        var second = new LocalPlanWorkingCopyRepository(temporaryDirectory);
+        var left = first.findWorkingCopy(a.localFile()).orElseThrow();
+        var right = second.findWorkingCopy(b.localFile()).orElseThrow();
+
+        var c = sentRevision("C", "c");
+        var d = sentRevision("D", "d");
+        first.confirmUpload(left, c, "http://127.0.0.1:8787", DriveRevisionDetails.UNKNOWN);
+        var queued = first.findWorkingCopy(a.localFile()).orElseThrow();
+        first.acknowledgeCatalogUpdate(queued, queued.catalogOutbox().getFirst());
+        second.confirmUpload(right, d, "http://127.0.0.1:8787", DriveRevisionDetails.UNKNOWN);
+
+        var reopened = new LocalPlanWorkingCopyRepository(temporaryDirectory);
+        var savedC = reopened.findWorkingCopy(a.localFile()).orElseThrow();
+        var savedD = reopened.findWorkingCopy(b.localFile()).orElseThrow();
+        assertEquals(c, savedC.cloudRevision());
+        assertTrue(savedC.catalogOutbox().isEmpty());
+        assertEquals(d, savedD.cloudRevision());
+        assertEquals("D", savedD.catalogOutbox().getFirst().fileId());
+    }
+
+    @Test
+    void parallelRegistrationsRetainBothCopies() throws Exception {
+        var a = new LocalPlanWorkingCopyRepository(temporaryDirectory);
+        var b = new LocalPlanWorkingCopyRepository(temporaryDirectory);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var left = pool.submit(() -> {
+                start.await();
+                return a.createLocalPlan(new EventPlan("A"));
+            });
+            var right = pool.submit(() -> {
+                start.await();
+                return b.createLocalPlan(new EventPlan("B"));
+            });
+            start.countDown();
+            var ids = java.util.Set.of(left.get().id(), right.get().id());
+            var saved = new LocalPlanWorkingCopyRepository(temporaryDirectory).workingCopies();
+            assertEquals(2, saved.size());
+            assertTrue(saved.stream().allMatch(copy -> ids.contains(copy.id())));
+        }
+    }
+
+    @Test
+    void staleWindowCannotOverwriteTheSameCopyOrRestoreAnAcknowledgedUpdate() throws Exception {
+        var a = new LocalPlanWorkingCopyRepository(temporaryDirectory);
+        var file = a.createLocalPlan(new EventPlan("Katse"));
+        var b = new LocalPlanWorkingCopyRepository(temporaryDirectory);
+        var c = sentRevision("C", "c");
+        var address = "http://127.0.0.1:8787";
+        a.confirmUpload(file, c, address, DriveRevisionDetails.UNKNOWN);
+        assertThrows(IOException.class, () -> b.confirmUpload(file, sentRevision("D", "d"),
+                address, DriveRevisionDetails.UNKNOWN));
+        var pending = a.findWorkingCopy(file.localFile()).orElseThrow();
+        var other = new LocalPlanWorkingCopyRepository(temporaryDirectory);
+        var head = pending.catalogOutbox().getFirst();
+        a.acknowledgeCatalogUpdate(pending, head);
+        assertThrows(IOException.class, () -> other.acknowledgeCatalogUpdate(pending, head));
+        var checked = new LocalPlanWorkingCopyRepository(temporaryDirectory).findWorkingCopy(file.localFile()).orElseThrow();
+        assertEquals(c, checked.cloudRevision());
+        assertTrue(checked.catalogOutbox().isEmpty());
+    }
+
+    private static CloudPlanRevision sentRevision(String file, String hex) {
+        return new CloudPlanRevision("client", "account", "root", "festival", file, "plan",
+                "rev-" + file, "base", hex.repeat(64), Instant.EPOCH);
     }
 
     private static CloudPlanRevision revision(String hash) {

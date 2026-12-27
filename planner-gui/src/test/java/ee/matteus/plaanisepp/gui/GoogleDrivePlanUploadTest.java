@@ -1,15 +1,48 @@
 package ee.matteus.plaanisepp.gui;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import ee.matteus.plaanisepp.core.model.EventPlan;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GoogleDrivePlanUploadTest {
+    @Test
+    void staleWindowStopsBeforeDriveSignIn(@TempDir Path directory) throws Exception {
+        var first = new PlanFileSession();
+        var second = new PlanFileSession();
+        var path = directory.resolve("test.pplan");
+        first.save(new EventPlan("Algus"), path.toFile());
+        second.load(path.toFile());
+        first.save(new EventPlan("Teine seis"), path.toFile());
+        var upload = new GoogleDrivePlanUpload(new GoogleDrivePlanImport());
+        assertThrows(PlanFileSession.FileConflict.class, () -> upload.upload(path, second.currentHash(),
+                "Algus", directory.resolve("client.json"), uri -> { throw new AssertionError(); }, ""));
+    }
+
+    @Test
+    void retryAfterAccountChangeUsesTheStagingAccountAndOriginalBase() throws Exception {
+        var source = new CloudPlanRevision("client", "first", "root", "festival", "base", "plan",
+                "rev", "previous", "a".repeat(64), Instant.EPOCH);
+        var staged = new GoogleDrivePlanUpload.Pending("new", "plan", "revision", "base",
+                "attempt", "b".repeat(64), 42, "Test.pplan", "client", "second", "festival");
+        var resumed = staged.resumeDestination(source);
+        assertEquals("second", resumed.accountSub());
+        assertEquals("first", source.accountSub());
+        assertEquals(source, resumed.forAccount("first"));
+        assertThrows(IOException.class, () -> staged.resumeDestination(new CloudPlanRevision(
+                "other", "first", "root", "festival", "base", "plan", "rev", "", "a".repeat(64), Instant.EPOCH)));
+    }
+
     @Test
     void firstUploadHasNoBaseAndKeepsItsDestinationAfterRestart() throws Exception {
         var mapper = new ObjectMapper();

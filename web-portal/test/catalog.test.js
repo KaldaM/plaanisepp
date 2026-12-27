@@ -218,6 +218,30 @@ test('only festival members can see private file links, and only editors can add
   assert.deepEqual(await (await request('/v1/festivals', 'outsider')).json(), { subject: 'outsider', festivals: [] });
 });
 
+test('a scoped check shows the first editor a later conflict and its resolution', async t => {
+  const request = fixture(t);
+  const check = async user => (await (await request('/v1/festivals?planId=test-plan', user)).json()).festivals;
+  await request(festivalPath, 'editor-a', base);
+  const first = await request(festivalPath + '/revisions', 'editor-a', left);
+  assert.equal((await first.json()).conflict, false);
+  const initial = await check('editor-a');
+  assert.equal(initial.length, 1);
+  assert.equal(initial[0].plans[0].status, 'current');
+  assert.deepEqual(await check('outsider'), []);
+  assert.equal((await request('/v1/festivals?planId=bad%2Fid', 'editor-a')).status, 400);
+  const second = await request(festivalPath + '/revisions', 'editor-b', { ...left, driveFileId: 'right-file' });
+  assert.equal((await second.json()).conflict, true);
+  const [plan] = (await check('editor-a'))[0].plans;
+  assert.equal(plan.status, 'conflict');
+  assert.deepEqual(plan.revisions.map(r => r.driveFileId), ['left-file', 'right-file']);
+  await request(festivalPath + '/resolve', 'editor-b', {
+    chosenFileId: 'right-file', expectedHeads: ['left-file', 'right-file'],
+  }, 'POST');
+  const [resolved] = (await check('editor-a'))[0].plans;
+  assert.equal(resolved.status, 'current');
+  assert.deepEqual(resolved.revisions.map(r => r.driveFileId), ['right-file']);
+});
+
 test('two editors can register branches without losing either; retry preserves the same revision', async t => {
   const request = fixture(t);
   assert.equal((await request(festivalPath, 'editor-a', base)).status, 200);

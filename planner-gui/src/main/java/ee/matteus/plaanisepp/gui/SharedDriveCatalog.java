@@ -10,12 +10,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 final class SharedDriveCatalog {
     private final URI origin;
@@ -32,7 +30,41 @@ final class SharedDriveCatalog {
     }
 
     Listing festivals(String token) throws IOException, InterruptedException {
-        JsonNode result = send(request("/v1/festivals", token).GET().build());
+        return listing(token, "/v1/festivals");
+    }
+
+    List<PlanRef> activeBranches(String token, CloudPlanRevision source) throws IOException, InterruptedException {
+        String planId = source.catalogPlanId();
+        return planListing(token, planId).festivals().stream()
+                .filter(festival -> festival.folderId().equals(source.festivalFolderId()))
+                .flatMap(festival -> festival.plans().stream())
+                .filter(plan -> plan.planId().equals(planId))
+                .toList();
+    }
+
+    private Listing planListing(String token, String planId) throws IOException, InterruptedException {
+        if (!validId(planId)) throw new IOException("Plaani ID ei ole korrektne.");
+        return listing(token, "/v1/festivals?planId=" + planId);
+    }
+
+    void requireActiveEditor(String token, CloudPlanRevision source) throws IOException, InterruptedException {
+        String planId = source.catalogPlanId();
+        var festival = planListing(token, planId).festivals().stream()
+                .filter(candidate -> candidate.folderId().equals(source.festivalFolderId()))
+                .filter(candidate -> candidate.plans().stream().anyMatch(plan -> plan.planId().equals(planId)))
+                .findFirst().orElseThrow(() -> new IOException(
+                        "Selle kontoga pole plaan tiimi kataloogis nähtav. Vali plaani avanud konto."));
+        if (!festival.editor()) {
+            throw new IOException("Teise kontoga saatmiseks on vaja festivali toimetajaõigust.");
+        }
+        if (festival.plans().stream().noneMatch(plan -> plan.planId().equals(planId)
+                && plan.fileId().equals(source.fileId()) && plan.sha256().equals(source.sourceSha256()))) {
+            throw new IOException("Töökoopia alusversioon pole enam aktiivne. Ava tiimi plaan ja võrdle muudatusi enne saatmist.");
+        }
+    }
+
+    private Listing listing(String token, String path) throws IOException, InterruptedException {
+        JsonNode result = send(request(path, token).GET().build());
         if (!result.path("festivals").isArray()) {
             throw new IOException("Ühise kataloogi vastus ei ole korrektne.");
         }
@@ -96,9 +128,7 @@ final class SharedDriveCatalog {
         if (!festival.editor() || !festival.folderId().equals(source.festivalFolderId())) {
             throw new IOException("Plaan peab olema selle festivali Drive’i kaustas.");
         }
-        String planId = source.planId().equals(source.fileId()) ? UUID.nameUUIDFromBytes(
-                ("plaanisepp:drive:" + source.fileId()).getBytes(StandardCharsets.UTF_8)).toString()
-                : source.planId();
+        String planId = source.catalogPlanId();
         if (!validId(planId) || !validId(festival.id())) {
             throw new IOException("Kataloogi plaani või festivali ID ei ole korrektne.");
         }
@@ -109,14 +139,16 @@ final class SharedDriveCatalog {
                 .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build());
     }
 
-    boolean appendIfRegistered(String token, Listing listing, LocalPlanWorkingCopyRepository.CatalogUpdate update)
+    enum AppendResult { NOT_REGISTERED, UPDATED, CONFLICT }
+
+    AppendResult appendIfRegistered(String token, Listing listing, LocalPlanWorkingCopyRepository.CatalogUpdate update)
             throws IOException, InterruptedException {
         var festival = listing.festivals().stream()
                 .filter(candidate -> candidate.folderId().equals(update.folderId()))
                 .filter(candidate -> candidate.plans().stream().anyMatch(plan -> plan.planId().equals(update.planId())))
                 .findFirst();
         if (festival.isEmpty()) {
-            return false;
+            return AppendResult.NOT_REGISTERED;
         }
         if (!festival.get().editor()) {
             throw new IOException("Konto saab festivali plaane vaadata, kuid vajab versiooni lisamiseks toimetajaõigust.");
@@ -124,9 +156,9 @@ final class SharedDriveCatalog {
         String body = json.writeValueAsString(Map.of("driveFolderId", update.folderId(), "driveFileId", update.fileId(),
                 "baseFileId", update.baseFileId(), "sha256", update.sha256(),
                 "driveModifiedAt", update.details().modifiedAt(), "driveModifiedBy", update.details().modifiedBy()));
-        send(request("/v1/festivals/" + festival.get().id() + "/plans/" + update.planId() + "/revisions", token)
+        var saved = send(request("/v1/festivals/" + festival.get().id() + "/plans/" + update.planId() + "/revisions", token)
                 .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build());
-        return true;
+        return saved.path("conflict").asBoolean() ? AppendResult.CONFLICT : AppendResult.UPDATED;
     }
 
     URI publishPermitView(String token, Festival festival, String planJson, byte[] png)

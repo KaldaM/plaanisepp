@@ -6,10 +6,12 @@ import ee.matteus.plaanisepp.core.service.PlanFileService;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -31,11 +33,14 @@ final class LocalPlanWorkingCopyRepository {
     private static final String COPIES_DIRECTORY = "plans";
     private static final String REGISTRY_VERSION = "1";
 
+    // A second channel in the same JVM would throw OverlappingFileLockException instead of waiting.
+    private static final Object REGISTRY_MUTEX = new Object();
+
     private final Path directory;
     private final Path copiesDirectory;
     private final Path registryFile;
     private final PlanFileService planFileService;
-    private final List<WorkingCopy> workingCopies;
+    private volatile List<WorkingCopy> workingCopies;
 
     LocalPlanWorkingCopyRepository(Path directory) throws IOException {
         this(directory, new PlanFileService());
@@ -102,11 +107,9 @@ final class LocalPlanWorkingCopyRepository {
     }
 
     private void register(WorkingCopy workingCopy) throws IOException {
-        workingCopies.add(workingCopy);
         try {
-            writeRegistry();
+            commitChange(null, workingCopy);
         } catch (IOException exception) {
-            workingCopies.remove(workingCopy);
             // Keep the saved plan recoverable even when the registry cannot be committed.
             throw new IOException("Töökoopia registrit ei saanud salvestada. Plaan säilis failis: "
                     + workingCopy.localFile(), exception);
@@ -131,13 +134,7 @@ final class LocalPlanWorkingCopyRepository {
         planFileService.save(plan, workingCopy.localFile());
         if (workingCopy.requiresBaseMap()) {
             WorkingCopy updated = workingCopy.withRequiresBaseMap(false);
-            replace(updated);
-            try {
-                writeRegistry();
-            } catch (IOException exception) {
-                replace(workingCopy);
-                throw exception;
-            }
+            commitChange(workingCopy, updated);
             return updated;
         }
         return workingCopy;
@@ -157,7 +154,7 @@ final class LocalPlanWorkingCopyRepository {
             pending.add(new CatalogUpdate(catalogAddress, revision.planId(), revision.festivalFolderId(),
                     revision.fileId(), revision.baseFileId(), revision.sourceSha256(), details));
         }
-        updateWorkingCopy(copy, new WorkingCopy(copy.id(), copy.localFile(), revision, false, List.copyOf(pending)));
+        commitChange(copy, new WorkingCopy(copy.id(), copy.localFile(), revision, false, List.copyOf(pending)));
     }
 
     WorkingCopy acknowledgeCatalogUpdate(WorkingCopy copy, CatalogUpdate update) throws IOException {
@@ -166,18 +163,34 @@ final class LocalPlanWorkingCopyRepository {
         }
         var updated = new WorkingCopy(copy.id(), copy.localFile(), copy.cloudRevision(), copy.requiresBaseMap(),
                 List.copyOf(copy.catalogOutbox().subList(1, copy.catalogOutbox().size())));
-        updateWorkingCopy(copy, updated);
+        commitChange(copy, updated);
         return updated;
     }
 
-    private void updateWorkingCopy(WorkingCopy copy, WorkingCopy updated) throws IOException {
-        requireKnown(copy);
-        replace(updated);
-        try {
-            writeRegistry();
-        } catch (IOException exception) {
-            replace(copy);
-            throw exception;
+    private void commitChange(WorkingCopy expected, WorkingCopy replacement) throws IOException {
+        // Lock a stable sidecar: replacing the registry atomically changes the file being locked.
+        synchronized (REGISTRY_MUTEX) {
+            try (var channel = FileChannel.open(directory.resolve("working-copies.lock"),
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                 var lock = channel.lock()) {
+                var latest = readRegistry();
+                if (expected == null) {
+                    if (latest.stream().anyMatch(copy -> copy.id().equals(replacement.id())
+                            || copy.localFile().equals(replacement.localFile()))) {
+                        throw new IOException("Töökoopia on juba registris.");
+                    }
+                    latest.add(replacement);
+                } else {
+                    int index = latest.indexOf(expected);
+                    if (index < 0) {
+                        throw new IOException("Selle töökoopia versioon või ootel uuendused muutusid teises aknas. "
+                                + "Ava töökoopia uuesti ja kontrolli selle seisu.");
+                    }
+                    latest.set(index, replacement);
+                }
+                writeRegistry(latest);
+                workingCopies = latest;
+            }
         }
     }
 
@@ -252,7 +265,7 @@ final class LocalPlanWorkingCopyRepository {
         return result;
     }
 
-    private void writeRegistry() throws IOException {
+    private void writeRegistry(List<WorkingCopy> workingCopies) throws IOException {
         Properties properties = new Properties();
         properties.setProperty("version", REGISTRY_VERSION);
         properties.setProperty("copy.count", Integer.toString(workingCopies.size()));
@@ -325,15 +338,6 @@ final class LocalPlanWorkingCopyRepository {
         }
     }
 
-    private void replace(WorkingCopy replacement) {
-        for (int index = 0; index < workingCopies.size(); index++) {
-            if (workingCopies.get(index).id().equals(replacement.id())) {
-                workingCopies.set(index, replacement);
-                return;
-            }
-        }
-    }
-
     private static String required(Properties properties, String key) throws IOException {
         String value = properties.getProperty(key);
         if (value == null || value.isBlank()) {
@@ -342,7 +346,7 @@ final class LocalPlanWorkingCopyRepository {
         return value;
     }
 
-    private static String sha256(Path file) throws IOException {
+    static String sha256(Path file) throws IOException {
         try (InputStream input = Files.newInputStream(file)) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             input.transferTo(new java.security.DigestOutputStream(OutputStream.nullOutputStream(), digest));

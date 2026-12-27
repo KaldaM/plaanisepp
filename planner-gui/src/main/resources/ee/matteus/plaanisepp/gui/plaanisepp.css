@@ -185,6 +185,12 @@
 .ui-surface .icon-button:hover, .ui-surface .disclosure-button:hover { -fx-background-color: -ui-hover; }
 .ui-surface .icon-button:pressed, .ui-surface .disclosure-button:pressed { -fx-background-color: -ui-pressed; }
 .ui-surface .resize-handle { -fx-background-color: -ui-hover; -fx-text-fill: -ui-muted; -fx-font-size: 9; -fx-padding: 1 0; }
+.ui-surface.conflict-notice {
+    -fx-padding: 7 10;
+    -fx-background-color: -ui-selection;
+    -fx-border-color: -ui-accent transparent transparent transparent;
+}
+.ui-surface.conflict-notice > .label { -fx-text-fill: -ui-text; -fx-font-weight: bold; }
 .ui-surface.status-bar { -fx-padding: 5 10; -fx-spacing: 12; -fx-border-color: -ui-border transparent transparent transparent; }
 .ui-surface .google-account { -fx-background-color: transparent; -fx-border-color: -ui-border; -fx-border-radius: 4; -fx-background-radius: 4; -fx-padding: 0; -fx-cursor: hand; }
 .ui-surface .google-account > .label { -fx-padding: 2 6; -fx-font-weight: bold; -fx-text-fill: -ui-text; }
