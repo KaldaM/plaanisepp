@@ -286,4 +286,10 @@ Käivitusega `npm run dev:drive` sai kataloog lugemisloa kohaliku gcloudi profii
 
 Eraldi kohalikus katses lühendasime esimese uuenduse ooteaja kaheksale sekundile. Google IAM väljastas kaks lugemisluba. Wrangler laadis seaded uuesti ning teenusekonto sai nii enne kui ka pärast uuendust lugeda testkausta metaandmeid. Failide lisamise õigus puudus mõlemal korral.
 
-Tunnises katses uuendas skript lugemisluba tavapärase 55 minuti järel ja Wrangler laadis seaded uuesti. Seejärel õnnestusid mõlemad sama versiooni sisupäringud (HTTP 200). Kasutaja nägi „Pilvekatse4” mõlemat telki ilma faili uuesti valimata. Päriskatses vajavad veel kontrolli taaskäivitus ja samaaegne saatmine.
+Tunnises katses uuendas skript lugemisluba tavapärase 55 minuti järel ja Wrangler laadis seaded uuesti. Seejärel õnnestusid mõlemad sama versiooni sisupäringud (HTTP 200). Kasutaja nägi „Pilvekatse4” mõlemat telki ilma faili uuesti valimata. Ka pärast kataloogi taaskäivitust sai teenus uue loa ning sama plaan avanes teenusekonto kaudu ilma faili või kausta valimata.
+
+## 16. Kahe korraldaja muudatused samast versioonist
+
+Kaks Plaanisepa akent avasid eri Google’i kontodega „Pilvekatse4” sama versiooni eraldi töökoopiatesse. Ühes lisati „Katse A” ja teises „Katse B”. Mõlema saatmise järel näitas olekuriba edukat salvestust. Kataloogis jäid aktiivseks kaks eri kontrollsummaga haru, millel oli sama alusversioon. Mõlema kohaliku faili SHA-256 vastas vastava haru kataloogikirjele ning kummaski failis oli oma katsetelk.
+
+Kataloog registreeris versioonid ligikaudu kolme sekundi vahega. Katse kinnitas mõlema muudatuse säilimist eraldi harudes. Drive’i üleslaadimiste ajaline kattumine jäi kontrollimata.

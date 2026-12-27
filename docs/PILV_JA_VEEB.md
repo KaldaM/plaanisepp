@@ -18,6 +18,8 @@ Säilitame Java desktopi, `.pplan` failid ja olemasoleva veebieksportija. Google
 
 ## 2. Kasutaja töövood
 
+**Google’i konto olekuribal (kavandatud):** konto nimele vajutades avaneb menüü, kus näeb aktiivse konto nime ja e-posti aadressi ning saab kontot vahetada. Kui kasutaja on välja logitud, saab samast kohast sisse logida. Menüü peab olema kasutatav ka klaviatuuriga. Edaspidi võiks sealt avada tiimi pilveplaanid ja vaadata, kas avatud plaanil on saatmata muudatusi või lahendamata konflikt. Nii leiab uus kasutaja pilvetoimingud üles ka menüüd „Fail” avamata.
+
 **Kohalik kasutus:** programmi avamine ning kohalike plaanide loomine ja muutmine ei nõua sisselogimist. „Uus plaan” pakub „Ainult selles arvutis” (vaikimisi) või „Ühenda pilvega”. Pilve valikul küsitakse Google’i kontot, ühendust ja festivali. Võrguvea korral säilib loodud kohalik plaan ning pilveühenduse saab hiljem lõpule viia.
 
 **Pilveplaanid:** avavaates on „Pilveplaanid”, konto ja ühenduse nimi (arenduses „Isiklik testpilv”). Festivalide loendis kuvatakse plaanid, viimase teadaoleva pilvemuudatuse aeg, võimalusel muutja, kohaliku koopia olemasolu ja sünkroonimise seis. Nupp „Värskenda” küsib uut seisu; offline-loend näitab viimase kontrolli aega.

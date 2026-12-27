@@ -138,6 +138,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -357,6 +358,9 @@ public class PlaaniseppApp extends Application {
     private static final String LOCK_ICON = "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z";
     private Label saveStatusLabel;
     private Label driveStatusLabel;
+    private final Label googleAccountLabel = new Label("Google · Sisse logimata");
+    private final PauseTransition googleAccountExpiry = new PauseTransition();
+    private String googleAccountName = "";
     private Button cancelDriveButton;
     private Thread driveWorker;
     private File googleDriveConfiguration;
@@ -1102,6 +1106,7 @@ public class PlaaniseppApp extends Application {
         switchGoogleAccountItem.setOnAction(event -> {
             if (driveWorker == null) {
                 googleDrive.clearSession();
+                updateGoogleAccount();
                 if (sharedCatalogAddress().isBlank()) {
                     showInformation("Google’i konto", "Järgmisel Drive’i toimingul saad brauseris konto valida.");
                 } else {
@@ -1973,8 +1978,12 @@ public class PlaaniseppApp extends Application {
                 driveWorker.interrupt();
             }
         });
+        googleAccountLabel.setMaxWidth(245);
+        googleAccountLabel.setMinWidth(Region.USE_PREF_SIZE);
+        googleAccountLabel.getStyleClass().add("plan-title");
+        googleAccountExpiry.setOnFinished(event -> updateGoogleAccount());
         HBox bar = new HBox(mapToolStatusLabel, spacer, driveStatusLabel, cancelDriveButton,
-                planTitleLabel, saveStatusLabel);
+                planTitleLabel, saveStatusLabel, googleAccountLabel);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("status-bar");
         UiTheme.install(bar);
@@ -6539,7 +6548,7 @@ public class PlaaniseppApp extends Application {
         if (stage == null) {
             return;
         }
-        stage.setTitle(planDocumentState.windowTitle(planFileSession.currentFile()));
+        stage.setTitle(planDocumentState.windowTitle(planFileSession.currentFile(), googleAccountName));
         updatePlanTitleLabel();
         updateSaveStatusLabel();
     }
@@ -15809,6 +15818,23 @@ public class PlaaniseppApp extends Application {
     private void finishDriveTask() {
         driveWorker = null;
         cancelDriveButton.setVisible(false);
+        updateGoogleAccount();
+    }
+
+    private void updateGoogleAccount() {
+        googleAccountExpiry.stop();
+        Instant now = Instant.now();
+        var account = googleDrive.activeAccount(now);
+        googleAccountName = account == null ? "" : account.label();
+        googleAccountLabel.setText("Google · " + (account == null ? "Sisse logimata" : googleAccountName));
+        googleAccountLabel.setTooltip(null);
+        if (account != null) {
+            String details = account.email().isBlank() ? googleAccountName : account.email();
+            googleAccountLabel.setTooltip(new Tooltip(details));
+            googleAccountExpiry.setDuration(Duration.millis(account.expiresAt().toEpochMilli() - now.toEpochMilli() + 1));
+            googleAccountExpiry.playFromStart();
+        }
+        updateWindowTitle();
     }
 
     private void invalidateDriveResult() {

@@ -38,10 +38,11 @@ final class PlanDocumentState {
         return unsavedChanges;
     }
 
-    String windowTitle(File currentFile) {
+    String windowTitle(File currentFile, String accountName) {
         String unsavedPrefix = unsavedChanges ? "* " : "";
+        String account = accountName.isBlank() ? "" : " · " + accountName;
         String fileName = currentFile == null ? "" : " - " + currentFile.getName();
-        return unsavedPrefix + APPLICATION_TITLE + fileName;
+        return unsavedPrefix + APPLICATION_TITLE + account + fileName;
     }
 
     String saveStatusText() {

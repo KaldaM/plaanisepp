@@ -78,11 +78,18 @@ class GoogleDrivePlanImportTest {
     void liveSessionIsReusedOnlyForItsClientAndAccount() {
         Instant now = Instant.EPOCH;
         var session = new GoogleDrivePlanImport.Authorization("client", "account", "unused-token", "file",
-                now.plusSeconds(300));
+                new GoogleDrivePlanImport.AccountInfo("Mari", "mari@example.com", now.plusSeconds(300)));
         assertTrue(session.canReuse("client", "account", now));
         assertFalse(session.canReuse("another-client", "account", now));
         assertFalse(session.canReuse("client", "another-account", now));
         assertFalse(session.canReuse("client", "account", now.plusSeconds(240)));
+    }
+
+    @Test
+    void accountLabelPrefersTheNameAndHandlesMissingProfileFields() {
+        assertEquals("Mari", new GoogleDrivePlanImport.AccountInfo("Mari", "mari@example.com", Instant.EPOCH).label());
+        assertEquals("mari@example.com", new GoogleDrivePlanImport.AccountInfo("", "mari@example.com", Instant.EPOCH).label());
+        assertEquals("Sisse logitud", new GoogleDrivePlanImport.AccountInfo("", "", Instant.EPOCH).label());
     }
 
     @Test
