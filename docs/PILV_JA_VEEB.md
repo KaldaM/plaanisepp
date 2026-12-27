@@ -18,7 +18,11 @@ Säilitame Java desktopi, `.pplan` failid ja olemasoleva veebieksportija. Google
 
 ## 2. Kasutaja töövood
 
-**Google’i konto olekuribal (kavandatud):** konto nimele vajutades avaneb menüü, kus näeb aktiivse konto nime ja e-posti aadressi ning saab kontot vahetada. Kui kasutaja on välja logitud, saab samast kohast sisse logida. Menüü peab olema kasutatav ka klaviatuuriga. Edaspidi võiks sealt avada tiimi pilveplaanid ja vaadata, kas avatud plaanil on saatmata muudatusi või lahendamata konflikt. Nii leiab uus kasutaja pilvetoimingud üles ka menüüd „Fail” avamata.
+**Avavaade:** „Tiimi pilveplaanid…” avab festivali plaanid ja küsib vajaduse korral Google’i kontot. „Ava Google Drive’ist…” laseb valida üksiku faili. Sisse saab logida ka eraldi. Hiljutisi plaane ja kohalikke faile saab avada ilma Google’ita.
+
+**Google’i konto olekuribal:** vajuta akna paremas alanurgas Google’i nupule või liigu sellele klahviga `Tab` ja vajuta tühikuklahvi. Menüüst saab sisse logida, vaadata aktiivse konto nime ja Google’i tagastatud e-posti aadressi ning vahetada kontot. Konto valik kehtib selles aknas. „Tiimi pilveplaanid…” näitab tiimi kataloogi, „Ava Google Drive’ist…” avab failivalija ja „Drive’i töökoopiad…” näitab selle arvutiga seotud plaane. Kui versioon jõudis Drive’i, kuid selle viide jäi tiimi kataloogi saatmata, ilmub selle töökoopia Google’i menüüsse „Uuenda tiimi plaani viidet”. Edaspidi võiks siin näidata ka avatud plaani saatmata muudatusi ja lahendamata konflikti.
+
+**Google → Ühenduse seaded:** tiimi kataloogi aadress määrab, millisest serverist küsitakse festivalide ja plaaniversioonide loendit. Sisselogimise JSON-fail määrab Plaanisepa Google’i töölauakliendi. Seda faili vajab praegune testversioon esmasel seadistamisel või kliendi vahetamisel. Igapäevasel kontovahetusel vali „Vaheta Google’i kontot…”.
 
 **Kohalik kasutus:** programmi avamine ning kohalike plaanide loomine ja muutmine ei nõua sisselogimist. „Uus plaan” pakub „Ainult selles arvutis” (vaikimisi) või „Ühenda pilvega”. Pilve valikul küsitakse Google’i kontot, ühendust ja festivali. Võrguvea korral säilib loodud kohalik plaan ning pilveühenduse saab hiljem lõpule viia.
 

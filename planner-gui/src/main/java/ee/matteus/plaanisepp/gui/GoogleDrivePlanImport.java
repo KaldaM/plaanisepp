@@ -54,7 +54,7 @@ final class GoogleDrivePlanImport {
         return download(authorizeKnownPlan(configuration, openBrowser, copy.cloudRevision()), copy, null);
     }
 
-    void clearSession() {
+    private void clearSession() {
         session = null;
         catalogIdToken = null;
         catalogTokenExpiry = Instant.EPOCH;
@@ -62,6 +62,11 @@ final class GoogleDrivePlanImport {
 
     AccountInfo activeAccount(Instant now) {
         return session != null && session.identity().expiresAt().isAfter(now) ? session.identity() : null;
+    }
+
+    void chooseAccount(Path configuration, Consumer<URI> openBrowser) throws IOException, InterruptedException {
+        // Always show the account picker. The existing session survives a cancelled selection.
+        authorize(configuration, openBrowser, null, false, null, true);
     }
 
     String signInToCatalog(Path configuration, Consumer<URI> openBrowser)
@@ -327,6 +332,10 @@ final class GoogleDrivePlanImport {
         String label() {
             if (!name.isBlank()) return name;
             return email.isBlank() ? "Sisse logitud" : email;
+        }
+
+        String details() {
+            return name.isBlank() || email.isBlank() ? label() : name + "\n" + email;
         }
     }
 

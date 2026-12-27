@@ -60,6 +60,7 @@ import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.geometry.Point2D;
+import javafx.geometry.Side;
 import javafx.scene.Cursor;
 import javafx.scene.Group;
 import javafx.scene.Node;
@@ -80,6 +81,7 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.ProgressBar;
@@ -358,7 +360,8 @@ public class PlaaniseppApp extends Application {
     private static final String LOCK_ICON = "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z";
     private Label saveStatusLabel;
     private Label driveStatusLabel;
-    private final Label googleAccountLabel = new Label("Google · Sisse logimata");
+    private final MenuButton googleAccountMenu = new MenuButton("Google · Sisse logimata");
+    private final MenuItem retryCatalogItem = new MenuItem("Uuenda tiimi plaani viidet");
     private final PauseTransition googleAccountExpiry = new PauseTransition();
     private String googleAccountName = "";
     private Button cancelDriveButton;
@@ -1102,36 +1105,7 @@ public class PlaaniseppApp extends Application {
         MenuItem sharedPlansItem = new MenuItem("Tiimi pilveplaanid…");
         sharedPlansItem.setOnAction(event -> showSharedDriveCatalog());
 
-        MenuItem switchGoogleAccountItem = new MenuItem("Vaheta Google’i kontot…");
-        switchGoogleAccountItem.setOnAction(event -> {
-            if (driveWorker == null) {
-                googleDrive.clearSession();
-                updateGoogleAccount();
-                if (sharedCatalogAddress().isBlank()) {
-                    showInformation("Google’i konto", "Järgmisel Drive’i toimingul saad brauseris konto valida.");
-                } else {
-                    showSharedDriveCatalog();
-                }
-            }
-        });
-        MenuItem retryCatalogUpdateItem = new MenuItem("Korda kataloogiuuendust");
-        retryCatalogUpdateItem.setOnAction(event -> retryCatalogUpdate());
-
-        MenuItem catalogAddressItem = new MenuItem("Tiimi kataloogi aadress…");
-        catalogAddressItem.setOnAction(event -> {
-            if (driveWorker == null) {
-                chooseSharedCatalogAddress(sharedCatalogAddress());
-            }
-        });
-
-        MenuItem googleConfigurationItem = new MenuItem("Vali Google Drive’i seadistus…");
-        googleConfigurationItem.setOnAction(event -> {
-            if (driveWorker == null) {
-                selectGoogleConfiguration();
-            }
-        });
-
-        MenuItem drivePlansItem = new MenuItem("Pilveplaanid…");
+        MenuItem drivePlansItem = new MenuItem("Drive’i töökoopiad…");
         drivePlansItem.setOnAction(event -> showDrivePlans());
 
         MenuItem recentPlansItem = new MenuItem("Hiljutised plaanid…");
@@ -1182,10 +1156,6 @@ public class PlaaniseppApp extends Application {
                 openDrivePlanItem,
                 drivePlansItem,
                 sharedPlansItem,
-                catalogAddressItem,
-                switchGoogleAccountItem,
-                retryCatalogUpdateItem,
-                googleConfigurationItem,
                 recentPlansItem,
                 new SeparatorMenuItem(),
                 savePlanItem,
@@ -1978,12 +1948,23 @@ public class PlaaniseppApp extends Application {
                 driveWorker.interrupt();
             }
         });
-        googleAccountLabel.setMaxWidth(245);
-        googleAccountLabel.setMinWidth(Region.USE_PREF_SIZE);
-        googleAccountLabel.getStyleClass().add("plan-title");
+        googleAccountMenu.setPopupSide(Side.TOP);
+        googleAccountMenu.setMnemonicParsing(false);
+        googleAccountMenu.setFocusTraversable(true);
+        googleAccountMenu.setMaxWidth(245);
+        googleAccountMenu.setMinWidth(140);
+        googleAccountMenu.getStyleClass().add("google-account");
+        googleAccountMenu.disableProperty().bind(cancelDriveButton.visibleProperty());
+        retryCatalogItem.setOnAction(event -> retryCatalogUpdate());
+        googleAccountMenu.setOnShowing(event -> {
+            File file = planFileSession.currentFile();
+            var copy = isDriveWorkingCopyPath(file) ? findCatalogRegistrationSource(file.toPath()) : null;
+            retryCatalogItem.setVisible(copy != null && !copy.catalogOutbox().isEmpty());
+        });
+        populateGoogleAccountMenu(null);
         googleAccountExpiry.setOnFinished(event -> updateGoogleAccount());
         HBox bar = new HBox(mapToolStatusLabel, spacer, driveStatusLabel, cancelDriveButton,
-                planTitleLabel, saveStatusLabel, googleAccountLabel);
+                planTitleLabel, saveStatusLabel, googleAccountMenu);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("status-bar");
         UiTheme.install(bar);
@@ -15358,6 +15339,52 @@ public class PlaaniseppApp extends Application {
         openPlanFile(selectedFile.get());
     }
 
+    private void populateGoogleAccountMenu(GoogleDrivePlanImport.AccountInfo account) {
+        var items = googleAccountMenu.getItems();
+        items.clear();
+        if (account != null) {
+            MenuItem profile = new MenuItem(account.details());
+            profile.setMnemonicParsing(false);
+            profile.setDisable(true);
+            profile.getStyleClass().add("google-profile");
+            items.add(profile);
+        }
+        MenuItem signIn = new MenuItem(account == null ? "Logi Google’iga sisse…" : "Vaheta Google’i kontot…");
+        signIn.setOnAction(event -> chooseGoogleAccount());
+        MenuItem team = new MenuItem("Tiimi pilveplaanid…");
+        team.setOnAction(event -> showSharedDriveCatalog());
+        MenuItem open = new MenuItem("Ava Google Drive’ist…");
+        open.setOnAction(event -> openDrivePlan());
+        MenuItem copies = new MenuItem("Drive’i töökoopiad…");
+        copies.setOnAction(event -> showDrivePlans());
+        Menu settings = new Menu("Ühenduse seaded");
+        MenuItem address = new MenuItem("Tiimi kataloogi aadress…");
+        address.setOnAction(event -> chooseSharedCatalogAddress(sharedCatalogAddress()));
+        MenuItem configuration = new MenuItem("Google’i sisselogimise seadistus (JSON)…");
+        configuration.setOnAction(event -> selectGoogleConfiguration());
+        settings.getItems().addAll(address, configuration);
+        items.addAll(signIn, new SeparatorMenuItem(), team, open, copies, retryCatalogItem,
+                new SeparatorMenuItem(), settings);
+    }
+
+    private void chooseGoogleAccount() {
+        if (driveWorker != null) {
+            return;
+        }
+        File configuration = chooseGoogleConfiguration();
+        if (configuration == null) {
+            return;
+        }
+        var task = new javafx.concurrent.Task<Void>() {
+            @Override
+            protected Void call() throws IOException, InterruptedException {
+                googleDrive.chooseAccount(configuration.toPath(), uri -> getHostServices().showDocument(uri.toString()));
+                return null;
+            }
+        };
+        runDriveTask(task, "Vali brauseris Google’i konto…", ignored -> driveStatusLabel.setVisible(false));
+    }
+
     private File chooseGoogleConfiguration() {
         if (googleDriveConfiguration == null) {
             String savedPath = preferences.get("googleDriveConfigurationPath", "");
@@ -15371,7 +15398,7 @@ public class PlaaniseppApp extends Application {
 
     private File selectGoogleConfiguration() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Vali Google’i töölauakliendi JSON-fail");
+        chooser.setTitle("Vali Plaanisepa Google’i sisselogimise JSON-fail");
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Google OAuth JSON", "*.json"));
         File chosen = chooser.showOpenDialog(stage);
         if (chosen != null) {
@@ -15441,7 +15468,7 @@ public class PlaaniseppApp extends Application {
                 return;
             }
             if (result.catalogError() != null && !result.catalogError().isBlank()) {
-                setDriveStatus("Drive’is salvestatud. Kataloog ootel. Vali „Korda kataloogiuuendust”. "
+                setDriveStatus("Drive’is salvestatud. Vali Google → Uuenda tiimi plaani viidet. "
                         + result.catalogError(), true);
                 return;
             }
@@ -15540,7 +15567,7 @@ public class PlaaniseppApp extends Application {
                 ? "http://127.0.0.1:8787" : initialAddress));
         dialog.initOwner(stage);
         dialog.setTitle("Tiimi kataloogi aadress");
-        dialog.setHeaderText("Sisesta tiimi kataloogi aadress");
+        dialog.setHeaderText("Sisesta tiimi pilveplaanide serveri aadress");
         dialog.setContentText("Aadress");
         Optional<String> result = dialog.showAndWait().map(String::strip);
         if (result.isEmpty()) {
@@ -15826,11 +15853,12 @@ public class PlaaniseppApp extends Application {
         Instant now = Instant.now();
         var account = googleDrive.activeAccount(now);
         googleAccountName = account == null ? "" : account.label();
-        googleAccountLabel.setText("Google · " + (account == null ? "Sisse logimata" : googleAccountName));
-        googleAccountLabel.setTooltip(null);
+        googleAccountMenu.hide();
+        populateGoogleAccountMenu(account);
+        googleAccountMenu.setText("Google · " + (account == null ? "Sisse logimata" : googleAccountName));
+        googleAccountMenu.setTooltip(null);
         if (account != null) {
-            String details = account.email().isBlank() ? googleAccountName : account.email();
-            googleAccountLabel.setTooltip(new Tooltip(details));
+            googleAccountMenu.setTooltip(new Tooltip(account.details()));
             googleAccountExpiry.setDuration(Duration.millis(account.expiresAt().toEpochMilli() - now.toEpochMilli() + 1));
             googleAccountExpiry.playFromStart();
         }
@@ -15855,6 +15883,8 @@ public class PlaaniseppApp extends Application {
         StartupPlanDialog.show(
                 stage,
                 recentPlansWithMetadata(),
+                googleDrive.activeAccount(Instant.now()),
+                driveWorker != null,
                 this::showFestivalSummary,
                 this::showGettingStartedGuide
         )
@@ -15863,6 +15893,9 @@ public class PlaaniseppApp extends Application {
                 case NEW_PLAN -> newPlan();
                 case OPEN_RECENT -> openRecentPlan(choice.path());
                 case OPEN_OTHER -> openPlan();
+                case OPEN_TEAM -> showSharedDriveCatalog();
+                case OPEN_DRIVE -> openDrivePlan();
+                case GOOGLE_ACCOUNT -> chooseGoogleAccount();
             }
         });
     }
