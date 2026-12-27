@@ -365,6 +365,7 @@ public class PlaaniseppApp extends Application {
     private final PauseTransition googleAccountExpiry = new PauseTransition();
     private String googleAccountName = "";
     private Button cancelDriveButton;
+    private DriveConflictMonitor conflictMonitor;
     private Thread driveWorker;
     private File googleDriveConfiguration;
     private final GoogleDrivePlanImport googleDrive = new GoogleDrivePlanImport();
@@ -596,7 +597,12 @@ public class PlaaniseppApp extends Application {
         UiTheme.install(menuBar);
         root.setTop(new VBox(menuBar, createToolbar()));
         root.setCenter(createContent());
-        root.setBottom(createStatusBar());
+        var status = createStatusBar();
+        conflictMonitor = new DriveConflictMonitor(() -> googleDrive.cachedCatalogToken(Instant.now()),
+                this::compareDriveBranches, this::showSharedDriveCatalog);
+        conflictMonitor.bar().disableProperty().bind(cancelDriveButton.visibleProperty());
+        root.setBottom(new VBox(conflictMonitor.bar(), status));
+        stage.setOnHidden(event -> conflictMonitor.suspend());
 
         refreshOrganizerViewControls();
         refreshGroupFilters();
@@ -741,6 +747,7 @@ public class PlaaniseppApp extends Application {
         });
         markClean();
         stage.show();
+        updateWindowTitle();
         if (startupPlanError != null) {
             showError("Plaanifaili avamine ebaõnnestus", startupPlanError);
         } else if (startupCatalogPlan != null) {
@@ -6528,6 +6535,10 @@ public class PlaaniseppApp extends Application {
     private void updateWindowTitle() {
         if (stage == null) {
             return;
+        }
+        if (conflictMonitor != null && driveWorker == null && stage.isShowing()) {
+            File current = planFileSession.currentFile();
+            conflictMonitor.track(isDriveWorkingCopyPath(current) ? current : null, sharedCatalogAddress());
         }
         stage.setTitle(planDocumentState.windowTitle(planFileSession.currentFile(), googleAccountName));
         updatePlanTitleLabel();
@@ -15452,11 +15463,11 @@ public class PlaaniseppApp extends Application {
                             getHostServices().showDocument(uri.toString());
                         }, catalogAddress);
                 try {
-                    boolean updated = syncCatalogOutbox(file, catalogAddress, configuration, false);
+                    var updated = syncCatalogOutbox(file, catalogAddress, configuration, false);
                     return new DriveUploadResult(outcome, updated, "");
                 } catch (IOException failure) {
                     String details = failure.getMessage();
-                    return new DriveUploadResult(outcome, false, details == null || details.isBlank()
+                    return new DriveUploadResult(outcome, SharedDriveCatalog.AppendResult.NOT_REGISTERED, details == null || details.isBlank()
                             ? "Kataloogi ühendus ebaõnnestus." : details);
                 }
             }
@@ -15472,10 +15483,15 @@ public class PlaaniseppApp extends Application {
                         + result.catalogError(), true);
                 return;
             }
+            if (result.catalogResult() == SharedDriveCatalog.AppendResult.CONFLICT
+                    && result.outcome() != GoogleDrivePlanUpload.Outcome.OLDER_SNAPSHOT_SENT) {
+                setDriveStatus("Versioon salvestatud. Plaanil on mitu haru.", true);
+                return;
+            }
             String message = switch (result.outcome()) {
-                case SENT -> result.catalogUpdated() ? "Uus versioon on Drive’is ja tiimi kataloogis."
+                case SENT -> result.catalogResult() == SharedDriveCatalog.AppendResult.UPDATED ? "Uus versioon on Drive’is ja tiimi kataloogis."
                         : "Uus versioon on Drive’is salvestatud.";
-                case ALREADY_CURRENT -> result.catalogUpdated() ? "Tiimi kataloogi versioon on uuendatud."
+                case ALREADY_CURRENT -> result.catalogResult() == SharedDriveCatalog.AppendResult.UPDATED ? "Tiimi kataloogi versioon on uuendatud."
                         : "Töökoopia vastab pilveversioonile.";
                 case OLDER_SNAPSHOT_SENT -> "Eelmine versioon kinnitati. Uute muudatuste saatmiseks vali uuesti „Saada pilve”.";
             };
@@ -15498,23 +15514,25 @@ public class PlaaniseppApp extends Application {
         }
         Path file = local.toPath().toAbsolutePath().normalize();
         String address = sharedCatalogAddress();
-        var task = new javafx.concurrent.Task<Boolean>() {
+        var task = new javafx.concurrent.Task<SharedDriveCatalog.AppendResult>() {
             @Override
-            protected Boolean call() throws IOException, InterruptedException {
+            protected SharedDriveCatalog.AppendResult call() throws IOException, InterruptedException {
                 return syncCatalogOutbox(file, address, configuration, true);
             }
         };
-        runDriveTask(task, "Uuendan tiimi kataloogi viidet…", updated -> setDriveStatus(updated
-                ? "Tiimi kataloogi versioon on uuendatud."
-                : "Sellel töökoopial pole kataloogi saatmist ootavaid versioone.", false));
+        runDriveTask(task, "Uuendan tiimi kataloogi viidet…", result -> setDriveStatus(switch (result) {
+            case CONFLICT -> "Versioon on salvestatud. Plaanil on mitu aktiivset haru.";
+            case UPDATED -> "Tiimi kataloogi versioon on uuendatud.";
+            case NOT_REGISTERED -> "Sellel töökoopial pole kataloogi saatmist ootavaid versioone.";
+        }, result == SharedDriveCatalog.AppendResult.CONFLICT));
     }
 
-    private boolean syncCatalogOutbox(Path file, String address, File configuration, boolean allowOtherEditor)
+    private SharedDriveCatalog.AppendResult syncCatalogOutbox(Path file, String address, File configuration, boolean allowOtherEditor)
             throws IOException, InterruptedException {
         var repository = LocalPlanWorkingCopyRepository.openDefault();
         var copy = repository.findWorkingCopy(file).orElseThrow(() -> new IOException("Töökoopiat ei leitud."));
         if (copy.catalogOutbox().isEmpty()) {
-            return false;
+            return SharedDriveCatalog.AppendResult.NOT_REGISTERED;
         }
         if (!copy.catalogOutbox().getFirst().address().equals(address)) {
             throw new IOException("Ootel uuendus kuulub teisele kataloogi aadressile.");
@@ -15529,17 +15547,17 @@ public class PlaaniseppApp extends Application {
                 uri -> getHostServices().showDocument(uri.toString()),
                 allowOtherEditor ? null : copy.cloudRevision());
         SharedDriveCatalog.Listing listing = catalog.festivals(token);
-        boolean updated = false;
+        var updated = SharedDriveCatalog.AppendResult.NOT_REGISTERED;
         while (!copy.catalogOutbox().isEmpty()) {
             var update = copy.catalogOutbox().getFirst();
             if (!update.address().equals(address)) {
                 throw new IOException("Järgmine ootel uuendus kuulub teisele kataloogi aadressile.");
             }
-            boolean appended = catalog.appendIfRegistered(token, listing, update);
-            if (!appended && allowOtherEditor) {
+            var appended = catalog.appendIfRegistered(token, listing, update);
+            if (appended == SharedDriveCatalog.AppendResult.NOT_REGISTERED && allowOtherEditor) {
                 throw new IOException("Plaan pole sellel kontol kataloogis nähtav. Vali festivali toimetaja konto.");
             }
-            updated |= appended;
+            if (appended != SharedDriveCatalog.AppendResult.NOT_REGISTERED) updated = appended;
             repository = LocalPlanWorkingCopyRepository.openDefault();
             copy = repository.findWorkingCopy(file).orElseThrow(() -> new IOException("Töökoopiat ei leitud."));
             if (copy.catalogOutbox().contains(update)) {
@@ -15549,7 +15567,7 @@ public class PlaaniseppApp extends Application {
         return updated;
     }
 
-    private record DriveUploadResult(GoogleDrivePlanUpload.Outcome outcome, boolean catalogUpdated,
+    private record DriveUploadResult(GoogleDrivePlanUpload.Outcome outcome, SharedDriveCatalog.AppendResult catalogResult,
                                      String catalogError) {}
 
     private static boolean isDriveWorkingCopyPath(File file) {
@@ -15665,6 +15683,10 @@ public class PlaaniseppApp extends Application {
                     };
                     runDriveTask(register, "Lisan Drive’i versiooni kataloogi…",
                             ignored -> setDriveStatus("Plaan lisati festivali kataloogi.", false));
+                } else if (choice.compare()) {
+                    var heads = choice.festival().plans().stream()
+                            .filter(ref -> ref.planId().equals(choice.plan().planId())).toList();
+                    compareDriveBranches(DriveConflictMonitor.orderedBranches(heads, choice.plan().fileId()));
                 } else if (choice.resolve()) {
                     resolveDriveConflict(catalog, choice, configuration, openBrowser);
                 } else if (choice.history()) {
@@ -15672,6 +15694,32 @@ public class PlaaniseppApp extends Application {
                 } else if (choice.plan() != null) {
                     openCatalogRevision(catalog, choice.plan(), configuration, openBrowser);
                 }
+            });
+        });
+    }
+
+    private void compareDriveBranches(List<SharedDriveCatalog.PlanRef> branches) {
+        if (driveWorker != null || branches.size() < 2) return;
+        SharedDriveCatalog catalog;
+        try {
+            catalog = new SharedDriveCatalog(sharedCatalogAddress());
+        } catch (IllegalArgumentException failure) {
+            showError("Kataloogi aadress ei sobi", failure.getMessage());
+            return;
+        }
+        File configuration = chooseGoogleConfiguration();
+        if (configuration == null) return;
+        DriveBranchComparison.choose(stage, branches).ifPresent(pair -> {
+            var task = new javafx.concurrent.Task<Path>() {
+                @Override
+                protected Path call() throws IOException, InterruptedException {
+                    return DriveBranchComparison.prepare(pair, googleDrive, configuration.toPath(), catalog,
+                            uri -> getHostServices().showDocument(uri.toString()));
+                }
+            };
+            runDriveTask(task, "Laadin võrdluseks kaks pilveversiooni…", page -> {
+                getHostServices().showDocument(page.toUri().toString());
+                setDriveStatus("Võrdlus brauseris · aktiivse haru saad valida tiimi plaanide loendist.", false);
             });
         });
     }
@@ -15820,6 +15868,7 @@ public class PlaaniseppApp extends Application {
 
     private <T> void runDriveTask(javafx.concurrent.Task<T> task, String message,
                                   java.util.function.Consumer<T> onSuccess) {
+        conflictMonitor.suspend();
         setDriveStatus(message, false);
         cancelDriveButton.setDisable(false);
         cancelDriveButton.setVisible(true);
@@ -15846,6 +15895,7 @@ public class PlaaniseppApp extends Application {
         driveWorker = null;
         cancelDriveButton.setVisible(false);
         updateGoogleAccount();
+        if (stage.isShowing()) conflictMonitor.refresh();
     }
 
     private void updateGoogleAccount() {

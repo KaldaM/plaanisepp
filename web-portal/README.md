@@ -50,6 +50,10 @@ Kui Drive’i versioon on juba kinnitatud, kuid kataloog jäi ootele vaatajaõig
 
 Versiooniajaloo **Tagasi** viib valitud plaani juurde tiimi loendis. Loend ja ajalugu kuvavad kinnitatud Drive’i faili muutmisaja ja muutja nime, kui Drive need tagastab. Ühe konfliktiharu uuendamine jätab teised harud alles, seega püsib konflikti olek kuni teadliku lahendamiseni.
 
+**Konfliktiteade ja võrdlus.** Kui saadad samast alusversioonist tehtud teise muudatuse, annab kataloog salvestuse vastuses märku konfliktist (`conflict: true`). Ka esimese saatja avatud pilvetöökoopia kontrollib aktiivseid versioone pärast Drive’i toimingut ja seejärel 15-sekundilise pausiga. Päring `GET /v1/festivals?planId=<plaani ID>` kasutab kehtivat kataloogiseanssi ja sama liikmesuse kontrolli nagu tiimi loend. Kui seanss aegub, ava „Tiimi pilveplaanid…” uuesti. Taustakontroll ise sisselogimist ei käivita.
+
+Vali teatel või tiimi loendis **Võrdle versioone…**. Brauseris avanevad kõrvuti kaks kinnitatud pilveversiooni. Töökoopias tehtud saatmata muudatused jäävad võrdlusest välja. Pealkirjade all on nimetatud kuni kuus objekti, mille tunnus puudub teises versioonis. Sama objekti liigutamist või ümbernimetamist saad kontrollida kaartidel. Võrdlus kasutab ajutisi kohalikke faile, mille Plaanisepp sulgemisel eemaldab. Kumbagi haru võrdlemisel ei muudeta.
+
 **Konflikti lahendamine.** Tiimi loendis vali soovitud konfliktiharu ja vajuta **Jäta haru aktiivseks**. Kataloog võrdleb ekraanil nähtud harusid hetkeseisuga ja kinnitab valiku ainult siis, kui harude hulk pole vahepeal muutunud. Ülejäänud harud jäävad ajalukku ja Drive’i failid säilivad. Kui hiljem saadetakse mõne kõrvalejäetud haru põhjal uus versioon, võib kataloog kuvada uue konflikti.
 
 `POST /v1/festivals/{festivalId}/plans/{planId}/resolve` ootab välju `chosenFileId` ja `expectedHeads`. Ainult festivali toimetaja saab valiku kinnitada. Enne teenuse uuendamist tuleb rakendada uus migratsioon.

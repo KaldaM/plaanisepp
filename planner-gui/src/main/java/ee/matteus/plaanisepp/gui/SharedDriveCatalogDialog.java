@@ -8,6 +8,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
@@ -53,7 +55,15 @@ final class SharedDriveCatalogDialog {
         tree.setPrefSize(560, 310);
         var help = new Label();
         help.setWrapText(true);
-        var content = new VBox(9, help, tree);
+        var compare = new Button("Võrdle versioone…");
+        compare.managedProperty().bind(compare.visibleProperty());
+        compare.setMinWidth(Button.USE_PREF_SIZE);
+        compare.setOnAction(event -> {
+            Row selected = tree.getSelectionModel().getSelectedItem().getValue();
+            dialog.setResult(new Choice(selected.festival(), selected.plan(), false, false, false, true));
+        });
+        HBox.setHgrow(help, Priority.ALWAYS);
+        var content = new VBox(9, new HBox(10, help, compare), tree);
         if (listing.festivals().isEmpty()) {
             var subject = new TextField(listing.subject());
             subject.setEditable(false);
@@ -65,6 +75,7 @@ final class SharedDriveCatalogDialog {
         Runnable update = () -> {
             Row row = selection.get() == null ? null : selection.get().getValue();
             boolean planSelected = row != null && row.plan() != null;
+            compare.setVisible(planSelected && row.plan().conflict());
             dialog.getDialogPane().lookupButton(open).setDisable(!planSelected);
             dialog.getDialogPane().lookupButton(history).setDisable(!planSelected);
             if (resolveButton != null) {
@@ -88,7 +99,7 @@ final class SharedDriveCatalogDialog {
         dialog.setResultConverter(button -> {
             if (selection.get() == null || button == ButtonType.CANCEL) return null;
             Row row = selection.get().getValue();
-            return new Choice(row.festival(), row.plan(), button == register, button == history, button == resolve);
+            return new Choice(row.festival(), row.plan(), button == register, button == history, button == resolve, false);
         });
         return dialog.showAndWait();
     }
@@ -107,7 +118,7 @@ final class SharedDriveCatalogDialog {
 
     private static String registrationHelp(Row row, String currentFolder) {
         if (row != null && row.plan() != null && row.plan().conflict()) {
-            return "Plaanil on mitu paralleelset versiooni. Võrdlemiseks ava versiooniajalugu.";
+            return "Plaanil on mitu aktiivset versiooni. Võrdlus avaneb brauseris ja jätab harud alles.";
         }
         if (currentFolder.isEmpty()) {
             return "Avatud plaani lisamiseks vali kõigepealt „Saada pilve”. Kataloogist saad plaane juba avada.";
@@ -126,7 +137,7 @@ final class SharedDriveCatalogDialog {
     }
 
     record Choice(SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan,
-                  boolean register, boolean history, boolean resolve) {}
+                  boolean register, boolean history, boolean resolve, boolean compare) {}
 
     private record Row(String label, SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan) {
         @Override public String toString() {

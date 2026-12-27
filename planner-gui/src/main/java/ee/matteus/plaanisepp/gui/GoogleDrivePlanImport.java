@@ -45,13 +45,13 @@ final class GoogleDrivePlanImport {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     Path importPlan(Path configuration, Consumer<URI> openBrowser) throws IOException, InterruptedException {
-        return download(authorize(configuration, openBrowser, null), null, null);
+        return download(authorize(configuration, openBrowser, null), null);
     }
 
     Path openRegisteredPlan(Path configuration, Consumer<URI> openBrowser,
                             LocalPlanWorkingCopyRepository.WorkingCopy copy)
             throws IOException, InterruptedException {
-        return download(authorizeKnownPlan(configuration, openBrowser, copy.cloudRevision()), copy, null);
+        return download(authorizeKnownPlan(configuration, openBrowser, copy.cloudRevision()), copy);
     }
 
     private void clearSession() {
@@ -62,6 +62,11 @@ final class GoogleDrivePlanImport {
 
     AccountInfo activeAccount(Instant now) {
         return session != null && session.identity().expiresAt().isAfter(now) ? session.identity() : null;
+    }
+
+    // A background check must never start a browser sign-in.
+    String cachedCatalogToken(Instant now) {
+        return activeAccount(now) != null && catalogTokenExpiry.isAfter(now.plusSeconds(60)) ? catalogIdToken : null;
     }
 
     void chooseAccount(Path configuration, Consumer<URI> openBrowser) throws IOException, InterruptedException {
@@ -88,6 +93,15 @@ final class GoogleDrivePlanImport {
     Path openCatalogPlan(Path configuration, Consumer<URI> openBrowser, SharedDriveCatalog catalog,
                          SharedDriveCatalog.PlanRef reference)
             throws IOException, InterruptedException {
+        var file = readCatalogPlan(configuration, openBrowser, catalog, reference);
+        return LocalPlanWorkingCopyRepository.openDefault()
+                .importWorkingCopy(ignored -> new ByteArrayInputStream(file.bytes()), file.revision()).localFile();
+    }
+
+    record Download(byte[] bytes, CloudPlanRevision revision) {}
+
+    Download readCatalogPlan(Path configuration, Consumer<URI> openBrowser, SharedDriveCatalog catalog,
+                             SharedDriveCatalog.PlanRef reference) throws IOException, InterruptedException {
         if (session == null) {
             throw new IOException("Logi esmalt ühisesse kataloogi sisse.");
         }
@@ -97,18 +111,20 @@ final class GoogleDrivePlanImport {
         if (reference.serviceRead()) {
             String token = signInToCatalog(configuration, openBrowser, expected);
             byte[] bytes = catalog.readRevision(token, expected, false);
-            return LocalPlanWorkingCopyRepository.openDefault()
-                    .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), expected).localFile();
+            if (!HexFormat.of().formatHex(hash(bytes)).equals(reference.sha256())) {
+                throw new IOException("Allalaaditud plaan ei vasta kataloogi kontrollsummale.");
+            }
+            return new Download(bytes, expected);
         }
         Authorization access = authorizeKnownPlan(configuration, openBrowser, expected);
         try {
-            return download(access, null, expected);
+            return readFile(access, expected);
         } catch (DriveRequestException exception) {
             if (exception.status() != 403 && exception.status() != 404) {
                 throw exception;
             }
-            return download(authorize(configuration, openBrowser, expected, true,
-                    reference.fileId(), false), null, expected);
+            return readFile(authorize(configuration, openBrowser, expected, true,
+                    reference.fileId(), false), expected);
         }
     }
 
@@ -126,8 +142,18 @@ final class GoogleDrivePlanImport {
         return DriveRevisionDetails.fromDrive(metadata);
     }
 
-    private Path download(Authorization access, LocalPlanWorkingCopyRepository.WorkingCopy copy,
-                          CloudPlanRevision catalogReference)
+    private Path download(Authorization access, LocalPlanWorkingCopyRepository.WorkingCopy copy)
+            throws IOException, InterruptedException {
+        var file = readFile(access, copy == null ? null : copy.cloudRevision());
+        if (copy != null && Files.isRegularFile(copy.localFile()) && matchesLocalCopy(copy.localFile(), file.bytes())) {
+            return copy.localFile();
+        }
+        return LocalPlanWorkingCopyRepository.openDefault()
+                .importWorkingCopy(ignored -> new ByteArrayInputStream(file.bytes()),
+                        copy == null ? file.revision() : copy.cloudRevision()).localFile();
+    }
+
+    private Download readFile(Authorization access, CloudPlanRevision catalogReference)
             throws IOException, InterruptedException {
         String token = access.token();
         String file = "files/" + access.selectedId();
@@ -154,19 +180,6 @@ final class GoogleDrivePlanImport {
         if (bytes.length != size || !digest.equals(metadata.path("sha256Checksum").asText(digest))) {
             throw new IOException("Allalaaditud plaan ei vasta Drive’is kontrollitud versioonile.");
         }
-        if (copy != null) {
-            CloudPlanRevision expected = copy.cloudRevision();
-            if (!parent.equals(expected.festivalFolderId()) || !digest.equals(expected.sourceSha256())) {
-                throw new IOException("Drive’i versioon on pärast ühendamist muutunud. Ava fail uue impordina.");
-            }
-            if (Files.isRegularFile(copy.localFile())
-                    && matchesLocalCopy(copy.localFile(), bytes)) {
-                return copy.localFile();
-            }
-            return LocalPlanWorkingCopyRepository.openDefault()
-                    .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), expected).localFile();
-        }
-
         if (catalogReference != null && (!parent.equals(catalogReference.festivalFolderId())
                 || !digest.equals(catalogReference.sourceSha256()))) {
             throw new IOException("Drive’i fail ei vasta kataloogis registreeritud versioonile.");
@@ -178,8 +191,7 @@ final class GoogleDrivePlanImport {
                         ? properties.path("pplan.planId").asText(access.selectedId()) : catalogReference.planId(),
                 properties.path("pplan.revisionId").asText(access.selectedId()),
                 properties.path("pplan.baseFileId").asText(""), digest, Instant.now());
-        return LocalPlanWorkingCopyRepository.openDefault()
-                .importWorkingCopy(ignored -> new ByteArrayInputStream(bytes), revision).localFile();
+        return new Download(bytes, revision);
     }
 
     private static boolean matchesLocalCopy(Path file, byte[] contents) throws IOException {
