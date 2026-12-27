@@ -26,6 +26,33 @@ final class PlanFileDialogs {
                 .map(PlanFileNames::ensurePlanExtension);
     }
 
+    enum ConflictChoice { SAVE_COPY, RELOAD, CANCEL }
+
+    static ConflictChoice localConflict(Stage owner, File file) {
+        Alert alert = UiTheme.dialog(new Alert(Alert.AlertType.WARNING));
+        alert.initOwner(owner);
+        alert.setTitle("Kohalik salvestuskonflikt");
+        alert.setHeaderText("Fail „" + file.getName() + "“ on muutunud või eemaldatud");
+        alert.setContentText("Sinu muudatused on selles aknas alles. Salvesta need uue nimega või jätka "
+                + "muutmist. Kettalt uuesti avades kaotad selle akna salvestamata muudatused.");
+        var copy = new ButtonType("Salvesta koopia…");
+        var reload = new ButtonType("Ava kettalt");
+        alert.getButtonTypes().setAll(copy, reload, ButtonType.CANCEL);
+        alert.getDialogPane().setPrefWidth(530);
+        alert.getDialogPane().lookupButton(reload).setDisable(!file.isFile());
+        var choice = alert.showAndWait().orElse(ButtonType.CANCEL);
+        if (choice == copy) return ConflictChoice.SAVE_COPY;
+        if (choice == reload) return ConflictChoice.RELOAD;
+        return ConflictChoice.CANCEL;
+    }
+
+    static Optional<File> chooseCopy(Stage owner, File original) {
+        var chooser = createPlanFileChooser(original.getAbsoluteFile().getParentFile());
+        chooser.setTitle("Salvesta koopia uue nimega");
+        chooser.setInitialFileName(original.getName().replaceFirst("(?i)\\.pplan$", "") + " – koopia.pplan");
+        return Optional.ofNullable(chooser.showSaveDialog(owner)).map(PlanFileNames::ensurePlanExtension);
+    }
+
     static UnsavedChangesChoice confirmUnsavedChanges(Stage owner) {
         Alert alert = UiTheme.dialog(new Alert(Alert.AlertType.CONFIRMATION));
         alert.initOwner(owner);

@@ -346,7 +346,7 @@ final class LocalPlanWorkingCopyRepository {
         return value;
     }
 
-    private static String sha256(Path file) throws IOException {
+    static String sha256(Path file) throws IOException {
         try (InputStream input = Files.newInputStream(file)) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             input.transferTo(new java.security.DigestOutputStream(OutputStream.nullOutputStream(), digest));

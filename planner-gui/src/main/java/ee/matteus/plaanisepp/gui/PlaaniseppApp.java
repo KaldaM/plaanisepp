@@ -14979,6 +14979,13 @@ public class PlaaniseppApp extends Application {
         progress.setOnShown(event -> Thread.ofVirtual().start(saveTask));
         progress.showAndWait();
         try {
+            if (saveTask.getException() instanceof PlanFileSession.FileConflict) {
+                planDocumentState.saveFailed();
+                updateSaveStatusLabel();
+                resolveLocalFileConflict();
+                // Stop the original close, open or upload even if the user saved a separate copy.
+                return false;
+            }
             if (saveTask.getException() != null) throw new IOException(saveTask.getException());
             planDocumentState.saveSucceeded();
             recentPlanFiles.remember(saveTask.getValue());
@@ -14989,6 +14996,19 @@ public class PlaaniseppApp extends Application {
             updateSaveStatusLabel();
             showError("Salvestamine ebaõnnestus", exception.getMessage());
             return false;
+        }
+    }
+
+    private void resolveLocalFileConflict() {
+        File original = planFileSession.currentFile();
+        var choice = PlanFileDialogs.localConflict(stage, original);
+        if (choice == PlanFileDialogs.ConflictChoice.SAVE_COPY) {
+            PlanFileDialogs.chooseCopy(stage, original).ifPresent(target -> savePlanUsing(() -> {
+                planFileSession.saveCopy(plan, target);
+                return target;
+            }));
+        } else if (choice == PlanFileDialogs.ConflictChoice.RELOAD) {
+            openPlanFile(original);
         }
     }
 
@@ -15449,12 +15469,13 @@ public class PlaaniseppApp extends Application {
             return;
         }
         Path file = planFileSession.currentFile().toPath().toAbsolutePath().normalize();
+        String expectedHash = planFileSession.currentHash();
         String planName = plan.name();
         String catalogAddress = sharedCatalogAddress();
         var task = new javafx.concurrent.Task<DriveUploadResult>() {
             @Override
             protected DriveUploadResult call() throws IOException, InterruptedException {
-                var outcome = new GoogleDrivePlanUpload(googleDrive).upload(file, planName, configuration.toPath(),
+                var outcome = new GoogleDrivePlanUpload(googleDrive).upload(file, expectedHash, planName, configuration.toPath(),
                         uri -> {
                             boolean picker = uri.getRawQuery().contains("trigger_onepick=true");
                             Platform.runLater(() -> setDriveStatus(picker
@@ -15868,6 +15889,7 @@ public class PlaaniseppApp extends Application {
 
     private <T> void runDriveTask(javafx.concurrent.Task<T> task, String message,
                                   java.util.function.Consumer<T> onSuccess) {
+        long generation = planStatusGeneration;
         conflictMonitor.suspend();
         setDriveStatus(message, false);
         cancelDriveButton.setDisable(false);
@@ -15881,6 +15903,9 @@ public class PlaaniseppApp extends Application {
             Throwable failure = task.getException();
             if (failure instanceof InterruptedException) {
                 setDriveStatus("Drive’i toiming katkestati.", false);
+            } else if (failure instanceof PlanFileSession.FileConflict) {
+                setDriveStatus("Saatmine peatatud. Kohalik fail muutus.", true);
+                if (generation == planStatusGeneration) resolveLocalFileConflict();
             } else {
                 String details = failure.getMessage();
                 setDriveStatus(details == null || details.isBlank()

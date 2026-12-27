@@ -15,11 +15,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -37,7 +34,8 @@ final class GoogleDrivePlanUpload {
 
     enum Outcome { SENT, ALREADY_CURRENT, OLDER_SNAPSHOT_SENT }
 
-    Outcome upload(Path file, String planName, Path configuration, Consumer<URI> openBrowser, String catalogAddress)
+    Outcome upload(Path file, String expectedHash, String planName, Path configuration,
+                   Consumer<URI> openBrowser, String catalogAddress)
             throws IOException, InterruptedException {
         Path lockPath = sibling(file, ".upload.lock");
         try (var channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -45,15 +43,16 @@ final class GoogleDrivePlanUpload {
             if (lock == null) {
                 throw new IOException("Seda töökoopiat saadetakse juba pilve.");
             }
-            return uploadLocked(file, planName, configuration, openBrowser, catalogAddress);
+            return uploadLocked(file, expectedHash, planName, configuration, openBrowser, catalogAddress);
         } catch (OverlappingFileLockException exception) {
             throw new IOException("Seda töökoopiat saadetakse juba pilve.");
         }
     }
 
-    private Outcome uploadLocked(Path file, String planName, Path configuration, Consumer<URI> openBrowser,
-                                 String catalogAddress)
+    private Outcome uploadLocked(Path file, String expectedHash, String planName, Path configuration,
+                                 Consumer<URI> openBrowser, String catalogAddress)
             throws IOException, InterruptedException {
+        PlanFileSession.checkVersion(file, expectedHash);
         var repository = LocalPlanWorkingCopyRepository.openDefault();
         var copy = repository.findWorkingCopy(file).orElseThrow(() -> new IOException("Avatud plaani töökoopiat ei leitud."));
         CloudPlanRevision source = copy.cloudRevision();
@@ -64,13 +63,12 @@ final class GoogleDrivePlanUpload {
             clearPending(journal, snapshot);
             pending = null;
         }
-        String localHash = checksum(file);
-        if (pending == null && source != null && localHash.equals(source.sourceSha256())) {
+        if (pending == null && source != null && expectedHash.equals(source.sourceSha256())) {
             return Outcome.ALREADY_CURRENT;
         }
         String baseFileId = source == null ? "" : source.fileId();
         if (pending != null && (!pending.baseFileId().equals(baseFileId)
-                || !checksum(snapshot).equals(pending.sha256()) || Files.size(snapshot) != pending.size())) {
+                || !LocalPlanWorkingCopyRepository.sha256(snapshot).equals(pending.sha256()) || Files.size(snapshot) != pending.size())) {
             throw new IOException("Pooleli jäänud pilvesaatmise andmed ei klapi töökoopia alusversiooniga.");
         }
 
@@ -114,7 +112,7 @@ final class GoogleDrivePlanUpload {
             if (source != null) {
                 verifyBase(destination, access.token(), catalogAddress, configuration, openBrowser);
             }
-            pending = stage(file, planName, journal, snapshot, source, access, parent);
+            pending = stage(file, expectedHash, planName, journal, snapshot, source, access, parent);
         }
         DriveRevisionDetails details;
         try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
@@ -136,7 +134,7 @@ final class GoogleDrivePlanUpload {
                 source == null ? parent : source.rootFolderId(), parent, pending.fileId(), pending.planId(), pending.revisionId(),
                 pending.baseFileId(), pending.sha256(), Instant.now()), catalogAddress, details);
         clearPending(journal, snapshot);
-        return pending.sha256().equals(checksum(file)) ? Outcome.SENT : Outcome.OLDER_SNAPSHOT_SENT;
+        return pending.sha256().equals(LocalPlanWorkingCopyRepository.sha256(file)) ? Outcome.SENT : Outcome.OLDER_SNAPSHOT_SENT;
     }
 
     private JsonNode readFestivalFolder(String parent, String token) throws IOException, InterruptedException {
@@ -163,7 +161,7 @@ final class GoogleDrivePlanUpload {
         }
     }
 
-    private Pending stage(Path file, String name, Path journal, Path snapshot, CloudPlanRevision source,
+    private Pending stage(Path file, String expectedHash, String name, Path journal, Path snapshot, CloudPlanRevision source,
                           GoogleDrivePlanImport.Authorization access, String parent)
             throws IOException, InterruptedException {
         String token = access.token();
@@ -173,6 +171,12 @@ final class GoogleDrivePlanUpload {
             throw new IOException("Drive ei tagastanud uue versiooni ID-d.");
         }
         Files.copy(file, snapshot, StandardCopyOption.REPLACE_EXISTING);
+        try {
+            PlanFileSession.checkVersion(snapshot, expectedHash);
+        } catch (IOException failure) {
+            Files.deleteIfExists(snapshot);
+            throw failure;
+        }
         String revisionId = UUID.randomUUID().toString();
         String planId = source == null ? UUID.randomUUID().toString() : source.catalogPlanId();
         String label = name.replaceAll("[\\p{Cntrl}/\\\\]", " ").strip();
@@ -180,7 +184,7 @@ final class GoogleDrivePlanUpload {
             label = "Plaan";
         }
         Pending pending = new Pending(fileId, planId, revisionId, source == null ? "" : source.fileId(),
-                UUID.randomUUID().toString(), checksum(snapshot), Files.size(snapshot),
+                UUID.randomUUID().toString(), expectedHash, Files.size(snapshot),
                 label + " — " + revisionId + ".pplan", access.clientId(), access.account(), parent);
         Path temporary = Files.createTempFile(journal.getParent(), ".upload-", ".tmp");
         try {
@@ -229,16 +233,6 @@ final class GoogleDrivePlanUpload {
     private static void clearPending(Path journal, Path snapshot) throws IOException {
         Files.deleteIfExists(journal);
         Files.deleteIfExists(snapshot);
-    }
-
-    private static String checksum(Path file) throws IOException {
-        try (var input = Files.newInputStream(file)) {
-            var digest = MessageDigest.getInstance("SHA-256");
-            input.transferTo(new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(), digest));
-            return HexFormat.of().formatHex(digest.digest());
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException(exception);
-        }
     }
 
     record Pending(String fileId, String planId, String revisionId, String baseFileId,
