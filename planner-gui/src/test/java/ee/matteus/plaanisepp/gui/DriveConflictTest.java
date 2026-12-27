@@ -43,7 +43,7 @@ class DriveConflictTest {
         server.createContext("/v1/festivals", exchange -> {
             try (exchange) {
                 if (!"planId=plan".equals(exchange.getRequestURI().getQuery())
-                        || !"Bearer session".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                        || !List.of("Bearer session", "Bearer viewer").contains(exchange.getRequestHeaders().getFirst("Authorization"))) {
                     exchange.sendResponseHeaders(401, -1);
                     return;
                 }
@@ -55,7 +55,9 @@ class DriveConflictTest {
                      {"driveFileId":"left","sha256":"HASH"},{"driveFileId":"right","sha256":"HASH"}]}]},
                     {"id":"another","driveFolderId":"wrong","plans":[{"id":"plan","revisions":[
                      {"driveFileId":"elsewhere","sha256":"HASH"}]}]}]}
-                    """.replace("HASH", "a".repeat(64)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    """.replace("HASH", "a".repeat(64))
+                        .replace("editor", "Bearer viewer".equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                                ? "viewer" : "editor").getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, bytes.length);
                 exchange.getResponseBody().write(bytes);
             }
@@ -66,6 +68,18 @@ class DriveConflictTest {
             var heads = catalog.activeBranches("session", source);
             assertEquals(List.of("left", "right"), heads.stream().map(SharedDriveCatalog.PlanRef::fileId).toList());
             assertTrue(heads.stream().allMatch(row -> row.serviceRead() && row.conflict()));
+            catalog.requireActiveEditor("session", source);
+            assertThrows(IOException.class, () -> catalog.requireActiveEditor("viewer", source));
+            assertThrows(IOException.class, () -> catalog.requireActiveEditor("wrong", source));
+            for (var rejected : List.of(
+                    new CloudPlanRevision("client", "user", "folder", "folder", "retired", "plan",
+                            "retired", "", "a".repeat(64), Instant.EPOCH),
+                    new CloudPlanRevision("client", "user", "folder", "folder", "left", "plan",
+                            "left", "", "b".repeat(64), Instant.EPOCH),
+                    new CloudPlanRevision("client", "user", "folder", "wrong", "elsewhere", "plan",
+                            "elsewhere", "", "a".repeat(64), Instant.EPOCH))) {
+                assertThrows(IOException.class, () -> catalog.requireActiveEditor("session", rejected));
+            }
             assertThrows(IOException.class, () -> catalog.activeBranches("wrong", source));
         } finally {
             server.stop(0);

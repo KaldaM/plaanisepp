@@ -39,6 +39,11 @@ record CloudPlanRevision(
         }
     }
 
+    CloudPlanRevision forAccount(String account) {
+        return new CloudPlanRevision(connectionId, account, rootFolderId, festivalFolderId, fileId,
+                planId, revisionId, baseFileId, sourceSha256, lastConfirmedExchangeAt);
+    }
+
     String catalogPlanId() {
         return planId.equals(fileId)
                 ? UUID.nameUUIDFromBytes(("plaanisepp:drive:" + fileId).getBytes(StandardCharsets.UTF_8)).toString()

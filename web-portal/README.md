@@ -42,6 +42,8 @@ Käivita Plaanisepp Java 25-ga (`./gradlew :planner-gui:run`). Kui avad esimest 
 
 Kui plaan on kataloogis juba registreeritud, lisab „Saada pilve” pärast kinnitatud Drive’i salvestust uue versiooniviite. Kui kataloog ei vasta, jääb viide töökoopia registrisse ootele. Sama käsk proovib hiljem ootel viiteid samas järjekorras uuesti. Kui pärast Drive’i salvestust pole tehtud uusi muudatusi, proovib kordus üksnes kataloogi uuendada ja uut Drive’i faili ei teki.
 
+**Töökoopia saatmine teise kontoga.** Vali Google’i menüüst „Vaheta Google’i kontot…“ ja seejärel „Saada pilve…“. Uuel kontol peab olema festivali toimetajaõigus tiimi kataloogis ja õigus lisada faile plaani algsesse Drive’i kausta. Vajadusel kinnita brauseris sama kaust. Alusversioon peab olema aktiivne. Kui eelmine saatmine jäi pooleli, lõpeta see esmalt saatmist alustanud kontoga.
+
 Uue kohaliku plaani puhul käivita esmalt **Fail → Saada pilve…**. Plaanisepp salvestab kohaliku töökoopia ja laseb esimesel saatmisel valida Drive’is festivali kausta. Eduka saatmise järel saad valida **Tiimi pilveplaanid → festival → Lisa avatud plaan**. Juba kataloogis olevate plaanide sirvimiseks ja avamiseks võib aktiivne plaan olla ka kohalik.
 
 Kui Drive’i versioon on juba kinnitatud, kuid kataloog jäi ootele vaatajaõiguse tõttu, vali **Google → Vaheta Google’i kontot…** ning logi sisse festivali toimetajana. Ava sama töökoopia ja vali **Google → Uuenda tiimi plaani viidet**. See valik on nähtav siis, kui avatud töökoopial on ootel viiteid. See saadab ainult kinnitatud versiooni viite. Drive’i faili ei laeta uuesti üles. Kataloogi rollid ja Google Drive’i failiload on eraldi.

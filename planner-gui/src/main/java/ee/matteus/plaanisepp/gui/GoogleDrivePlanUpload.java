@@ -11,7 +11,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -76,8 +75,11 @@ final class GoogleDrivePlanUpload {
         }
 
         CloudPlanRevision destination = source;
-        if (destination == null && pending != null) {
-            destination = pending.firstUploadDestination();
+        if (pending != null) {
+            // A retry must use the account that reserved the Drive file ID.
+            destination = source == null ? pending.firstUploadDestination() : pending.resumeDestination(source);
+        } else if (source != null && copy.catalogOutbox().isEmpty()) {
+            destination = drive.uploadDestination(configuration, openBrowser, source, catalogAddress);
         }
         GoogleDrivePlanImport.Authorization access;
         String parent;
@@ -110,7 +112,7 @@ final class GoogleDrivePlanUpload {
         }
         if (pending == null) {
             if (source != null) {
-                verifyBase(source, access.token(), catalogAddress, configuration, openBrowser);
+                verifyBase(destination, access.token(), catalogAddress, configuration, openBrowser);
             }
             pending = stage(file, planName, journal, snapshot, source, access, parent);
         }
@@ -172,11 +174,7 @@ final class GoogleDrivePlanUpload {
         }
         Files.copy(file, snapshot, StandardCopyOption.REPLACE_EXISTING);
         String revisionId = UUID.randomUUID().toString();
-        String planId = source == null ? UUID.randomUUID().toString() : source.planId();
-        if (source != null && source.planId().equals(source.fileId())) {
-            planId = UUID.nameUUIDFromBytes(("plaanisepp:drive:" + source.fileId()).getBytes(StandardCharsets.UTF_8))
-                    .toString();
-        }
+        String planId = source == null ? UUID.randomUUID().toString() : source.catalogPlanId();
         String label = name.replaceAll("[\\p{Cntrl}/\\\\]", " ").strip();
         if (label.isBlank()) {
             label = "Plaan";
@@ -246,6 +244,14 @@ final class GoogleDrivePlanUpload {
     record Pending(String fileId, String planId, String revisionId, String baseFileId,
                    String operationId, String sha256, long size, String name,
                    String clientId, String account, String folderId) {
+        CloudPlanRevision resumeDestination(CloudPlanRevision source) throws IOException {
+            if (!source.connectionId().equals(clientId) || !source.festivalFolderId().equals(folderId)
+                    || account == null || account.isBlank()) {
+                throw new IOException("Pooleli oleva pilvesaatmise konto või festivalikaust ei klapi.");
+            }
+            return source.forAccount(account);
+        }
+
         CloudPlanRevision firstUploadDestination() throws IOException {
             if (clientId == null || account == null || folderId == null) {
                 throw new IOException("Pooleli oleva esimese pilvesaatmise sihtkoht puudub.");

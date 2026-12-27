@@ -3,13 +3,30 @@ package ee.matteus.plaanisepp.gui;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.time.Instant;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GoogleDrivePlanUploadTest {
+    @Test
+    void retryAfterAccountChangeUsesTheStagingAccountAndOriginalBase() throws Exception {
+        var source = new CloudPlanRevision("client", "first", "root", "festival", "base", "plan",
+                "rev", "previous", "a".repeat(64), Instant.EPOCH);
+        var staged = new GoogleDrivePlanUpload.Pending("new", "plan", "revision", "base",
+                "attempt", "b".repeat(64), 42, "Test.pplan", "client", "second", "festival");
+        var resumed = staged.resumeDestination(source);
+        assertEquals("second", resumed.accountSub());
+        assertEquals("first", source.accountSub());
+        assertEquals(source, resumed.forAccount("first"));
+        assertThrows(IOException.class, () -> staged.resumeDestination(new CloudPlanRevision(
+                "other", "first", "root", "festival", "base", "plan", "rev", "", "a".repeat(64), Instant.EPOCH)));
+    }
+
     @Test
     void firstUploadHasNoBaseAndKeepsItsDestinationAfterRestart() throws Exception {
         var mapper = new ObjectMapper();

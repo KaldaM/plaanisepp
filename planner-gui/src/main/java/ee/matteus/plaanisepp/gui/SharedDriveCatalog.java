@@ -47,6 +47,22 @@ final class SharedDriveCatalog {
         return listing(token, "/v1/festivals?planId=" + planId);
     }
 
+    void requireActiveEditor(String token, CloudPlanRevision source) throws IOException, InterruptedException {
+        String planId = source.catalogPlanId();
+        var festival = planListing(token, planId).festivals().stream()
+                .filter(candidate -> candidate.folderId().equals(source.festivalFolderId()))
+                .filter(candidate -> candidate.plans().stream().anyMatch(plan -> plan.planId().equals(planId)))
+                .findFirst().orElseThrow(() -> new IOException(
+                        "Selle kontoga pole plaan tiimi kataloogis nähtav. Vali plaani avanud konto."));
+        if (!festival.editor()) {
+            throw new IOException("Teise kontoga saatmiseks on vaja festivali toimetajaõigust.");
+        }
+        if (festival.plans().stream().noneMatch(plan -> plan.planId().equals(planId)
+                && plan.fileId().equals(source.fileId()) && plan.sha256().equals(source.sourceSha256()))) {
+            throw new IOException("Töökoopia alusversioon pole enam aktiivne. Ava tiimi plaan ja võrdle muudatusi enne saatmist.");
+        }
+    }
+
     private Listing listing(String token, String path) throws IOException, InterruptedException {
         JsonNode result = send(request(path, token).GET().build());
         if (!result.path("festivals").isArray()) {

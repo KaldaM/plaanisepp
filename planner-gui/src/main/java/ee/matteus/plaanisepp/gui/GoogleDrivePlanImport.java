@@ -218,6 +218,24 @@ final class GoogleDrivePlanImport {
         return authorize(configuration, openBrowser, null, true, null, false, true);
     }
 
+    CloudPlanRevision uploadDestination(Path configuration, Consumer<URI> openBrowser,
+                                        CloudPlanRevision source, String catalogAddress)
+            throws IOException, InterruptedException {
+        if (catalogAddress.isBlank() || session != null
+                && session.canReuse(source.connectionId(), source.accountSub(), Instant.now())) {
+            return source;
+        }
+        String token = signInToCatalog(configuration, openBrowser);
+        if (!session.clientId().equals(source.connectionId())) {
+            throw new IOException("Vali sama Google’i kliendi seadistus, millega see plaan imporditi.");
+        }
+        if (session.account().equals(source.accountSub())) {
+            return source;
+        }
+        new SharedDriveCatalog(catalogAddress).requireActiveEditor(token, source);
+        return source.forAccount(session.account());
+    }
+
     Authorization authorizeKnownPlan(Path configuration, Consumer<URI> openBrowser, CloudPlanRevision source)
             throws IOException, InterruptedException {
         return authorize(configuration, openBrowser, source, false);
