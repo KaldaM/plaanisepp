@@ -125,3 +125,13 @@ Rakenda enne Workeri uuendamist migratsioon `0005_publications.sql` ülal kirjel
 Töölauaklient küsib loendi teelt `GET /v1/publications` ning sulgeb valitud lingi päringuga `POST /v1/publications/{id}/revoke`. Mõlemad kasutavad töölauakonto ID-tokenit. Sulgemine jätab plaani Drive’is ja avaldatud hetktõmmise privaatses R2 hoidlas alles. Sama lingi korduv sulgemine säilitab algse sulgemisaja.
 
 Enne haldusloendi lisamist loodud linkidel puudub seos festivaliga. Need avanevad varasema aadressiga ja jäävad loendist välja. Uuesti avaldamisel saad hallatava lingi. Varasem link jääb seejuures tööle.
+
+### Sama lingi uuendamine
+
+Rakenda ka migratsioon `0006_publication_revisions.sql`. Olemasolevatel haldusloendi linkidel on esimeseks versiooniks nende senine hetktõmmis.
+
+1. Muuda töölaual avatud katseplaani. Vali **Fail → Avaldatud veebivaated…**, vali aktiivne link ja vajuta **Uuenda linki…**.
+2. Kontrolli kinnituses festivali, senise plaani nime ja lingi tunnuse lõppu. Vaata brauseris avanenud eelvaadet. **Uuenda sama linki** avaldab avatud plaani eelvaate kõigile selle lingi saajatele. Kui soovid senise lingi sisu säilitada, vali **Tühista** ja avalda eraldi veebivaade.
+3. Laadi varasem jagamislink brauseris uuesti. Aadress jääb samaks ja avaneb värske seis. Loendis on näha ka viimane uuendaja ning muutmisaeg. Teised sama plaani lingid säilitavad oma seisu. Lingile jõuavad ainult kinnitatud eelvaate muudatused.
+
+Töölauarakendus saadab päringuga `PUT /v1/publications/{id}` sama loataotluse paketi nagu esmasel avaldamisel. Päises `If-Match` on haldusloendist saadud `revisionId` jutumärkides. Worker kontrollib festivali toimetajaõigust, salvestab uue hetktõmmise eraldi R2 objektina ja vahetab D1 viite ainult seni aktiivsel ja sama alusversiooniga lingil. Vahepeal muutunud lingi korral ava loend uuesti ja kontrolli värsket seisu. Suletud link jääb suletuks. Varasemad hetktõmmised jäävad privaatsesse hoidlasse.

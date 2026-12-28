@@ -28,9 +28,11 @@ import java.util.function.Consumer;
 final class PublishedViewsDialog {
     private PublishedViewsDialog() {}
 
-    static Optional<Publication> show(Window owner, SharedDriveCatalog catalog, List<Publication> views,
+    record Choice(Publication view, boolean update) {}
+
+    static Optional<Choice> show(Window owner, SharedDriveCatalog catalog, List<Publication> views,
                                       Consumer<URI> openBrowser) {
-        var dialog = UiTheme.dialog(new Dialog<Publication>());
+        var dialog = UiTheme.dialog(new Dialog<Choice>());
         dialog.initOwner(owner);
         dialog.setTitle("Avaldatud veebivaated");
         dialog.setHeaderText("Festivalid, kus oled toimetaja");
@@ -62,9 +64,11 @@ final class PublishedViewsDialog {
         link.setPromptText("Vali loendist aktiivne veebivaade");
         var open = new Button("Ava brauseris");
         var copy = new Button("Kopeeri link");
+        var replace = new ButtonType("Uuenda linki…", ButtonBar.ButtonData.OTHER);
         var revoke = new ButtonType("Sulge link…", ButtonBar.ButtonData.OTHER);
         var pane = dialog.getDialogPane();
-        pane.getButtonTypes().setAll(revoke, ButtonType.CLOSE);
+        pane.getButtonTypes().setAll(replace, revoke, ButtonType.CLOSE);
+        var updateLink = pane.lookupButton(replace);
         var closeLink = pane.lookupButton(revoke);
         HBox.setHgrow(link, Priority.ALWAYS);
         VBox.setVgrow(rows, Priority.ALWAYS);
@@ -76,6 +80,7 @@ final class PublishedViewsDialog {
             open.setDisable(!active);
             copy.setDisable(!active);
             closeLink.setDisable(!active);
+            updateLink.setDisable(view == null || !view.canUpdate());
             copy.setText("Kopeeri link");
             link.setText(active ? catalog.shareLink(view).toString() : "");
         };
@@ -101,16 +106,21 @@ final class PublishedViewsDialog {
             confirm.getButtonTypes().setAll(accept, ButtonType.CANCEL);
             if (confirm.showAndWait().orElse(ButtonType.CANCEL) != accept) event.consume();
         });
-        dialog.setResultConverter(button -> button == revoke ? selection.getSelectedItem() : null);
+        dialog.setResultConverter(button -> button == revoke || button == replace
+                ? new Choice(selection.getSelectedItem(), button == replace) : null);
         return dialog.showAndWait();
     }
 
-    private static String description(Publication view) {
+    static String description(Publication view) {
         String status = view.active() ? "Aktiivne" : "Suletud " + DriveRevisionDetails.displayTime(view.revokedAt());
         String author = view.publishedBy().isBlank() ? "Avaldaja teadmata" : view.publishedBy().replaceAll("\\R", " ");
         String title = view.planName().isBlank() ? "Nimetu plaan" : view.planName().replaceAll("\\R", " ");
         String suffix = view.id().substring(Math.max(0, view.id().length() - 8));
-        return title + " · " + view.festivalName() + " · " + suffix
-                + "\n" + DriveRevisionDetails.displayTime(view.publishedAt()) + " · " + author + " · " + status;
+        String details = "Avaldatud " + DriveRevisionDetails.displayTime(view.publishedAt()) + " · " + author;
+        if (!view.updatedAt().isBlank()) {
+            String editor = view.updatedBy().isBlank() ? "Muutja teadmata" : view.updatedBy().replaceAll("\\R", " ");
+            details += "\nUuendatud " + DriveRevisionDetails.displayTime(view.updatedAt()) + " · " + editor;
+        }
+        return title + " · " + view.festivalName() + " · " + suffix + " · " + status + "\n" + details;
     }
 }

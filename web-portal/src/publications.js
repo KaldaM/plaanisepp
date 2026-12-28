@@ -91,31 +91,72 @@ async function readUpload(request) {
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
-export async function publishView(request, env, festivalId, identity) {
+async function prepareSnapshot(request, env) {
   if (!env.PUBLICATIONS || !env.ASSETS) return json({ error: 'publication_unavailable' }, 503);
   const template = await env.ASSETS.fetch(new URL('/viewer/v1.txt', request.url));
   if (!template.ok) return json({ error: 'publication_unavailable' }, 503);
   await template.body?.cancel();
   const upload = await readUpload(request);
   if (upload.error) return json({ error: upload.error }, upload.status);
+  return upload.body;
+}
+
+export async function publishView(request, env, festivalId, identity) {
+  const snapshot = await prepareSnapshot(request, env);
+  if (snapshot instanceof Response) return snapshot;
   const id = crypto.randomUUID();
   // Keep managed snapshots separate from legacy links without festival metadata.
-  await env.PUBLICATIONS.put('v2/' + id, JSON.stringify(upload.body));
+  await env.PUBLICATIONS.put('v2/' + id, JSON.stringify(snapshot));
   await env.CATALOG.prepare(`
     INSERT INTO publications (id, festival_id, plan_name, published_at, published_by)
     VALUES (?, ?, ?, ?, ?)
-  `).bind(id, festivalId, upload.body.plan.name, new Date().toISOString(), identity.name).run();
+  `).bind(id, festivalId, snapshot.plan.name, new Date().toISOString(), identity.name).run();
   return json({ id });
+}
+
+export async function updatePublication(request, env, id, identity) {
+  const current = await env.CATALOG.prepare(`
+    SELECT COALESCE(p.revision_id, p.id) AS revisionId
+      FROM publications p JOIN festival_members m ON m.festival_id = p.festival_id
+     WHERE p.id = ? AND p.revoked_at IS NULL AND m.google_subject = ? AND m.role = 'editor'
+  `).bind(id, identity.subject).first();
+  if (!current) return json({ error: 'not_found' }, 404);
+  const expected = request.headers.get('If-Match')?.match(/^"([a-f0-9-]{36}|[a-f0-9]{64})"$/)?.[1];
+  if (!expected) return json({ error: 'revision_required' }, 428);
+  const snapshot = await prepareSnapshot(request, env);
+  if (snapshot instanceof Response) return snapshot;
+
+  // An identical retry of the same edit addresses the same private snapshot.
+  const data = JSON.stringify(snapshot);
+  const input = new TextEncoder().encode(JSON.stringify([id, expected, identity.subject]) + data);
+  const digest = await crypto.subtle.digest('SHA-256', input);
+  const revisionId = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const conflict = () => json({ error: 'publication_changed' }, 409);
+  if (current.revisionId === revisionId) return json({ id, revisionId });
+  if (current.revisionId !== expected) return conflict();
+
+  // Upload first. Switch the public link only if its version and permissions still match.
+  await env.PUBLICATIONS.put('v2/' + revisionId, data);
+  const result = await env.CATALOG.prepare(`
+    UPDATE publications SET revision_id = ?, plan_name = ?, updated_at = ?, updated_by = ?
+     WHERE id = ? AND revoked_at IS NULL AND COALESCE(revision_id, id) IN (?, ?)
+       AND EXISTS (SELECT 1 FROM festival_members WHERE festival_id = publications.festival_id
+                   AND google_subject = ? AND role = 'editor')
+  `).bind(revisionId, snapshot.plan.name, new Date().toISOString(), identity.name,
+    id, expected, revisionId, identity.subject).run();
+  if (!(result.meta?.changes ?? result.changes)) return conflict();
+  return json({ id, revisionId });
 }
 
 export async function listPublications(db, subject) {
   const { results } = await db.prepare(`
     SELECT p.id, f.name AS festivalName, p.plan_name AS planName, p.published_at AS publishedAt,
-           p.published_by AS publishedBy, p.revoked_at AS revokedAt
+           p.published_by AS publishedBy, p.revoked_at AS revokedAt,
+           COALESCE(p.revision_id, p.id) AS revisionId, p.updated_at AS updatedAt, p.updated_by AS updatedBy
       FROM publications p JOIN festivals f ON f.id = p.festival_id
       JOIN festival_members m ON m.festival_id = p.festival_id
      WHERE m.google_subject = ? AND m.role = 'editor'
-     ORDER BY p.published_at DESC, p.id
+     ORDER BY COALESCE(p.updated_at, p.published_at) DESC, p.id
   `).bind(subject).all();
   return json({ publications: results });
 }
@@ -133,11 +174,11 @@ export async function revokePublication(db, subject, id) {
 
 export async function readSharedView(request, env, id) {
   const publication = await env.CATALOG.prepare(
-    'SELECT revoked_at FROM publications WHERE id = ?'
+    'SELECT revoked_at, COALESCE(revision_id, id) AS revisionId FROM publications WHERE id = ?'
   ).bind(id).first();
   if (publication?.revoked_at) return json({ error: 'not_found' }, 404);
   if (!env.PUBLICATIONS || !env.ASSETS) return json({ error: 'publication_unavailable' }, 503);
-  const view = await env.PUBLICATIONS.get((publication ? 'v2/' : 'v1/') + id);
+  const view = await env.PUBLICATIONS.get(publication ? 'v2/' + publication.revisionId : 'v1/' + id);
   if (!view) return json({ error: 'not_found' }, 404);
   const { plan, mapPng } = await view.json();
   const template = await env.ASSETS.fetch(new URL('/viewer/v1.txt', request.url));

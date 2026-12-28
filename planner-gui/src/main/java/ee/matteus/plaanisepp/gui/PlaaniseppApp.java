@@ -15058,7 +15058,8 @@ public class PlaaniseppApp extends Application {
             choice.initOwner(stage);
             choice.setTitle("Avalda veebivaade");
             choice.setHeaderText("Vali festival, mille õigustega avaldad");
-            choice.showAndWait().ifPresent(selected -> reviewWebPublication(catalog, selected.festival(), configuration, openBrowser));
+            choice.showAndWait().ifPresent(selected ->
+                    reviewWebPublication(catalog, selected.festival(), null, configuration, openBrowser));
         });
     }
 
@@ -15073,11 +15074,15 @@ public class PlaaniseppApp extends Application {
         runDriveTask(list, "Loen avaldatud veebivaateid…", views -> {
             driveStatusLabel.setVisible(false);
             PublishedViewsDialog.show(stage, catalog, views, openBrowser).ifPresent(selected -> {
+                if (selected.update()) {
+                    reviewWebPublication(catalog, null, selected.view(), configuration, openBrowser);
+                    return;
+                }
                 var revoke = new javafx.concurrent.Task<Void>() {
                     @Override
                     protected Void call() throws IOException, InterruptedException {
                         String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
-                        catalog.revokePublication(token, selected);
+                        catalog.revokePublication(token, selected.view());
                         return null;
                     }
                 };
@@ -15092,7 +15097,9 @@ public class PlaaniseppApp extends Application {
     }
 
     private void reviewWebPublication(SharedDriveCatalog catalog, SharedDriveCatalog.Festival festival,
+                                      SharedDriveCatalog.Publication existing,
                                       File configuration, java.util.function.Consumer<java.net.URI> openBrowser) {
+        boolean updating = existing != null;
         WebViewExporter.WebView view;
         byte[] png;
         try {
@@ -15111,33 +15118,40 @@ public class PlaaniseppApp extends Application {
 
         var confirmation = UiTheme.dialog(new Alert(Alert.AlertType.CONFIRMATION));
         confirmation.initOwner(stage);
-        confirmation.setTitle("Avalda veebivaade");
+        confirmation.setTitle(updating ? "Uuenda jagamislinki" : "Avalda veebivaade");
         confirmation.setHeaderText("Kontrolli loataotluse vaadet brauseris");
-        var message = new Label("Lingi saanud inimene näeb eelvaates olevat aluskaarti ja objektinimesid "
+        String target = updating
+                ? "Praegune veebivaade\n" + PublishedViewsDialog.description(existing) + "\n\n"
+                    + "Sama link hakkab näitama praegu avatud plaani „" + plan.name() + "“. "
+                    + "Kõik senised lingi saajad näevad uut vaadet lehe uuesti avamisel.\n\n"
+                : "";
+        var message = new Label(target + "Lingi saanud inimene näeb eelvaates olevat aluskaarti ja objektinimesid "
                 + "ilma sisse logimata. Avaldatakse eelvaate loomise hetke seis.");
         message.setWrapText(true);
         message.setMinHeight(Region.USE_PREF_SIZE);
         confirmation.getDialogPane().setContent(message);
-        confirmation.getDialogPane().setPrefWidth(460);
-        var publish = new ButtonType("Avalda veebivaade", ButtonBar.ButtonData.OK_DONE);
+        confirmation.getDialogPane().setPrefWidth(updating ? 540 : 460);
+        var publish = new ButtonType(updating ? "Uuenda sama linki" : "Avalda veebivaade", ButtonBar.ButtonData.OK_DONE);
         confirmation.getButtonTypes().setAll(publish, ButtonType.CANCEL);
         if (confirmation.showAndWait().orElse(ButtonType.CANCEL) != publish) return;
         var upload = new javafx.concurrent.Task<java.net.URI>() {
             @Override
             protected java.net.URI call() throws IOException, InterruptedException {
                 String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
-                return catalog.publishPermitView(token, festival, view.json(), png);
+                return updating ? catalog.updatePermitView(token, existing, view.json(), png)
+                        : catalog.publishPermitView(token, festival, view.json(), png);
             }
         };
-        runDriveTask(upload, "Avaldan veebivaadet…", this::showPublishedWebView);
+        runDriveTask(upload, updating ? "Uuendan veebivaadet…" : "Avaldan veebivaadet…",
+                link -> showPublishedWebView(link, updating));
     }
 
-    private void showPublishedWebView(java.net.URI link) {
-        setDriveStatus("Veebivaade on avaldatud.", false);
+    private void showPublishedWebView(java.net.URI link, boolean updated) {
+        setDriveStatus(updated ? "Veebivaade on uuendatud. Jagamislink jäi samaks." : "Veebivaade on avaldatud.", false);
         var done = UiTheme.dialog(new Alert(Alert.AlertType.INFORMATION));
         done.initOwner(stage);
-        done.setTitle("Veebivaade avaldatud");
-        done.setHeaderText("Jagamislink");
+        done.setTitle(updated ? "Veebivaade uuendatud" : "Veebivaade avaldatud");
+        done.setHeaderText(updated ? "Jagamislink jäi samaks" : "Jagamislink");
         var field = new TextField(link.toString());
         field.setEditable(false);
         field.setPrefWidth(460);

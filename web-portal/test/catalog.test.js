@@ -6,7 +6,7 @@ import { SignJWT, generateKeyPair } from 'jose';
 import { createCatalog, verifyGoogleIdentity } from '../src/catalog.js';
 
 const migration = ['0001_catalog.sql', '0002_revision_history.sql', '0003_drive_revision_details.sql',
-  '0004_resolve_revision_conflicts.sql', '0005_publications.sql']
+  '0004_resolve_revision_conflicts.sql', '0005_publications.sql', '0006_publication_revisions.sql']
   .map(name => readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8')).join('\n');
 const fixtureHash = 'a'.repeat(64);
 const audience = 'test-client';
@@ -56,9 +56,10 @@ function fixture(t, verifyIdentity = async token => ({ subject: token, name: tok
     },
   };
   const app = createCatalog(verifyIdentity, driveFetch);
-  return (path, user, body, method = body === undefined ? 'GET' : 'PUT') => app.fetch(new Request('https://catalog.example' + path, {
+  return (path, user, body, method = body === undefined ? 'GET' : 'PUT', headers = {}) => app.fetch(new Request('https://catalog.example' + path, {
     method,
     headers: {
+      ...headers,
       ...(user ? { Authorization: 'Bearer ' + user } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
@@ -162,6 +163,84 @@ test('only editors can publish a PERMIT snapshot and anyone with its link can vi
   assert.ok(html.includes('\\u003c/script\\u003e\\u003cimg src=x\\u003e __MAP_DATA__'));
   assert.ok(!html.includes('<img src=x>'));
   assert.equal((await request('/share/00000000-0000-0000-0000-000000000000')).status, 404);
+});
+
+test('a stable link switches snapshots only after an authorized and complete conditional update', async t => {
+  const stored = new Map();
+  let beforeWrite = () => {};
+  const request = fixture(t, undefined, {
+    PUBLICATIONS: {
+      put: async (key, value) => {
+        await beforeWrite();
+        stored.set(key, value);
+      },
+      get: key => stored.has(key) ? { json: async () => JSON.parse(stored.get(key)) } : null,
+    },
+    ASSETS: { fetch: async () => new Response('__PLAN_DATA__ __MAP_DATA__') },
+  });
+  const snapshot = name => ({
+    plan: { schemaVersion: 1, profile: 'PERMIT', name, exportedAt: '2026-11-30T12:00:00Z',
+      pixelsPerMeter: 1, map: { src: '', width: 0, height: 0 }, objects: [], entries: [] },
+    mapPng: '',
+  });
+  const publish = async () => (await (await request('/v1/festivals/test-festival/publications',
+    'editor-b', snapshot('Esimene'), 'POST')).json()).id;
+  const id = await publish();
+  const independent = await publish();
+  const path = '/v1/publications/' + id;
+  const read = async key => (await request('/share/' + key)).text();
+  const update = (revision, name, user = 'editor-a') =>
+    request(path, user, snapshot(name), 'PUT', { 'If-Match': '"' + revision + '"' });
+  const current = async () => (await (await request('/v1/publications', 'editor-b')).json())
+    .publications.find(view => view.id === id);
+  const original = await current();
+  assert.equal(original.revisionId, id);
+  assert.equal((await request(path, 'editor-a', snapshot('Uus'))).status, 428);
+  for (const [user, status] of [[null, 401], ['outsider', 404], ['reader', 404]]) {
+    assert.equal((await update(id, 'Uus', user)).status, status);
+  }
+  const invalid = snapshot('Uus');
+  invalid.plan.profile = 'TECHNICIAN';
+  assert.equal((await request(path, 'editor-b', invalid, 'PUT', { 'If-Match': '"' + id + '"' })).status, 400);
+  assert.equal(stored.size, 2);
+  beforeWrite = () => { throw new Error('test storage failure'); };
+  assert.equal((await update(id, 'Katkestus')).status, 503);
+  assert.deepEqual(await current(), original);
+  assert.match(await read(id), /Esimene/);
+
+  beforeWrite = () => {};
+  const changed = await update(id, 'Teine');
+  assert.equal(changed.status, 200);
+  const saved = await changed.json();
+  assert.equal(saved.id, id);
+  assert.notEqual(saved.revisionId, id);
+  const latest = await current();
+  assert.equal(latest.revisionId, saved.revisionId);
+  assert.equal(latest.publishedAt, original.publishedAt);
+  assert.equal(latest.updatedBy, 'Korraldaja A');
+  assert.ok(Date.parse(latest.updatedAt));
+  assert.deepEqual(await (await update(id, 'Teine')).json(), saved);
+  assert.equal((await update(id, 'Vananenud', 'editor-b')).status, 409);
+  assert.equal(stored.size, 3);
+  assert.match(await read(id), /Teine/);
+  assert.match(await read(independent), /Esimene/);
+  assert.equal((await request('/share/' + saved.revisionId)).status, 404);
+
+  // Another editor changes the link while the first upload is still writing to R2.
+  beforeWrite = async () => {
+    beforeWrite = () => {};
+    assert.equal((await update(latest.revisionId, 'Kolmas', 'editor-b')).status, 200);
+  };
+  assert.equal((await update(latest.revisionId, 'Hilinenud')).status, 409);
+  assert.match(await read(id), /Kolmas/);
+  const third = await current();
+  beforeWrite = async () => {
+    assert.equal((await request(path + '/revoke', 'editor-b', undefined, 'POST')).status, 200);
+  };
+  assert.equal((await update(third.revisionId, 'Pooleli')).status, 409);
+  assert.equal((await update(third.revisionId, 'Suletud')).status, 404);
+  assert.equal((await request('/share/' + id)).status, 404);
+  assert.equal((await request('/share/' + independent)).status, 200);
 });
 
 test('editors can revoke one snapshot without affecting a newer link to the same plan', async t => {

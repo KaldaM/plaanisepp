@@ -162,8 +162,9 @@ final class SharedDriveCatalog {
     }
 
     record Publication(String id, String festivalName, String planName, String publishedAt,
-                       String publishedBy, String revokedAt) {
+                       String publishedBy, String revokedAt, String revisionId, String updatedAt, String updatedBy) {
         boolean active() { return revokedAt.isBlank(); }
+        boolean canUpdate() { return active() && validId(revisionId); }
     }
 
     List<Publication> publications(String token) throws IOException, InterruptedException {
@@ -176,7 +177,8 @@ final class SharedDriveCatalog {
             }
             views.add(new Publication(id(row, "id"), row.path("festivalName").asText(),
                     row.path("planName").asText(), row.path("publishedAt").asText(),
-                    row.path("publishedBy").asText(""), row.path("revokedAt").asText("")));
+                    row.path("publishedBy").asText(""), row.path("revokedAt").asText(""),
+                    row.path("revisionId").asText(""), row.path("updatedAt").asText(""), row.path("updatedBy").asText("")));
         }
         return List.copyOf(views);
     }
@@ -195,12 +197,30 @@ final class SharedDriveCatalog {
     URI publishPermitView(String token, Festival festival, String planJson, byte[] png)
             throws IOException, InterruptedException {
         String path = "/v1/festivals/" + festival.id() + "/publications";
+        var published = send(publicationRequest(path, token).POST(publicationBody(planJson, png)).build());
+        return origin.resolve("/share/" + id(published, "id"));
+    }
+
+    URI updatePermitView(String token, Publication view, String planJson, byte[] png)
+            throws IOException, InterruptedException {
+        if (!view.canUpdate() || !validId(view.id())) throw new IOException("Vali loendist aktiivne veebivaade.");
+        var result = send(publicationRequest("/v1/publications/" + view.id(), token)
+                .header("If-Match", "\"" + view.revisionId() + "\"").PUT(publicationBody(planJson, png)).build());
+        if (!view.id().equals(id(result, "id")) || view.revisionId().equals(id(result, "revisionId"))) {
+            throw new IOException("Veebivaate uuendamise kinnitust ei saanud kontrollida.");
+        }
+        return shareLink(view);
+    }
+
+    private HttpRequest.Builder publicationRequest(String path, String token) {
+        return request(path, token).timeout(Duration.ofSeconds(60)).header("Content-Type", "application/json");
+    }
+
+    private HttpRequest.BodyPublisher publicationBody(String planJson, byte[] png) throws IOException {
         var body = json.createObjectNode();
         body.set("plan", json.readTree(planJson));
         body.put("mapPng", java.util.Base64.getEncoder().encodeToString(png));
-        JsonNode published = send(request(path, token).timeout(Duration.ofSeconds(60)).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build());
-        return origin.resolve("/share/" + id(published, "id"));
+        return HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body));
     }
 
     byte[] readRevision(String token, CloudPlanRevision source, boolean metadataOnly)
@@ -249,11 +269,13 @@ final class SharedDriveCatalog {
             if (response.statusCode() != 200) {
                 throw new IOException(switch (response.statusCode()) {
                     case 401 -> "Kataloogi sisselogimine aegus või klient ei ole lubatud.";
-                    case 404 -> request.uri().getPath().endsWith("/revoke")
-                            ? "Veebivaadet ei leitud või kontol puudub selle festivali toimetajaõigus."
+                    case 404 -> request.uri().getPath().startsWith("/v1/publications/")
+                            ? "Veebivaade on suletud, puudub või kontol pole festivali toimetajaõigust."
                             : "Festivali ei leitud või kontol puudub muutmisõigus.";
                     case 413 -> "Veebivaate pakett on avaldamiseks liiga suur.";
-                    case 409 -> request.uri().getPath().endsWith("/resolve")
+                    case 409, 428 -> request.uri().getPath().startsWith("/v1/publications/")
+                            ? "Veebivaade muutus vahepeal. Ava avaldatud veebivaated uuesti ja kontrolli viimast versiooni."
+                            : request.uri().getPath().endsWith("/resolve")
                             ? "Konfliktiharud muutusid. Ava tiimi plaaniloend uuesti ja tee valik värske seisu põhjal."
                             : "Plaan on juba teise viitega registreeritud või festivalikaust ei klapi.";
                     default -> "Kataloogi päring ebaõnnestus (HTTP " + response.statusCode() + ").";
