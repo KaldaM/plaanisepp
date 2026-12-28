@@ -31,19 +31,23 @@ final class PublishedViewsDialog {
 
     record Choice(Publication view, boolean update) {}
 
+    private static void setMessage(Alert alert, String text, double width) {
+        var message = new Label(text);
+        message.setWrapText(true);
+        message.setMinHeight(Region.USE_PREF_SIZE);
+        alert.getDialogPane().setContent(message);
+        alert.getDialogPane().setPrefWidth(width);
+        alert.setResizable(true);
+    }
+
     static boolean showConflict(Window owner) {
         var alert = UiTheme.dialog(new Alert(Alert.AlertType.WARNING));
         alert.initOwner(owner);
         alert.setTitle("Veebivaate uuendamine");
         alert.setHeaderText("Veebivaade muutus vahepeal");
-        var message = new Label("Pärast loendi avamist uuendati veebivaadet või suleti link. "
+        setMessage(alert, "Pärast loendi avamist uuendati veebivaadet või suleti link. "
                 + "Sinu muudatusi ei avaldatud. Need on selles aknas alles.\n\n"
-                + "Ava värske loend ja kontrolli viimast versiooni enne uut avaldamist.");
-        message.setWrapText(true);
-        message.setMinHeight(Region.USE_PREF_SIZE);
-        alert.getDialogPane().setContent(message);
-        alert.getDialogPane().setPrefWidth(490);
-        alert.setResizable(true);
+                + "Ava värske loend ja kontrolli viimast versiooni enne uut avaldamist.", 490);
         var refresh = new ButtonType("Ava värske loend", ButtonBar.ButtonData.OK_DONE);
         var back = new ButtonType("Tagasi plaani", ButtonBar.ButtonData.CANCEL_CLOSE);
         alert.getButtonTypes().setAll(refresh, back);
@@ -119,9 +123,8 @@ final class PublishedViewsDialog {
             confirm.initOwner(pane.getScene().getWindow());
             confirm.setTitle("Sulge jagamislink");
             confirm.setHeaderText(description(view));
-            confirm.setContentText("Selle lingi kaudu ei saa plaani enam avada. Juba avatud leht ja alla laaditud "
-                    + "koopiad jäävad alles. Uue lingi saamiseks tuleb plaan uuesti avaldada.");
-            confirm.getDialogPane().setPrefWidth(510);
+            setMessage(confirm, "Selle lingi kaudu ei saa plaani enam avada. Juba avatud leht ja alla laaditud "
+                    + "koopiad jäävad alles. Uue lingi saamiseks tuleb plaan uuesti avaldada.", 510);
             var accept = new ButtonType("Sulge link");
             confirm.getButtonTypes().setAll(accept, ButtonType.CANCEL);
             if (confirm.showAndWait().orElse(ButtonType.CANCEL) != accept) event.consume();
