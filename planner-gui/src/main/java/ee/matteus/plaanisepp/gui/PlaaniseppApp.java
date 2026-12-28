@@ -1143,7 +1143,9 @@ public class PlaaniseppApp extends Application {
         MenuItem exportWebItem = new MenuItem("Ekspordi veebivaade…");
         exportWebItem.setOnAction(event -> exportWebView());
         MenuItem publishWebItem = new MenuItem("Avalda veebivaade…");
-        publishWebItem.setOnAction(event -> publishWebView());
+        publishWebItem.setOnAction(event -> webPublications(false));
+        MenuItem publicationsItem = new MenuItem("Avaldatud veebivaated…");
+        publicationsItem.setOnAction(event -> webPublications(true));
         exportMenu.getItems().addAll(exportTextItem, exportImageItem, exportPdfItem);
 
         MenuItem planSettingsItem = new MenuItem("Plaani andmed…");
@@ -1172,6 +1174,7 @@ public class PlaaniseppApp extends Application {
                 exportMenu,
                 exportWebItem,
                 publishWebItem,
+                publicationsItem,
                 new SeparatorMenuItem(),
                 importTartuCabinetsMenuItem,
                 planSettingsItem
@@ -15016,7 +15019,7 @@ public class PlaaniseppApp extends Application {
         WebViewExportDialog.export(stage, plan, organizerView, loadImage(plan.mapImagePath()), getHostServices()::showDocument);
     }
 
-    private void publishWebView() {
+    private void webPublications(boolean manage) {
         if (driveWorker != null) return;
         String address = sharedCatalogAddress();
         if (address.isBlank()) {
@@ -15033,6 +15036,10 @@ public class PlaaniseppApp extends Application {
         File configuration = chooseGoogleConfiguration();
         if (configuration == null) return;
         java.util.function.Consumer<java.net.URI> openBrowser = uri -> getHostServices().showDocument(uri.toString());
+        if (manage) {
+            showPublications(catalog, configuration, openBrowser);
+            return;
+        }
         var festivals = new javafx.concurrent.Task<List<PublishFestival>>() {
             @Override
             protected List<PublishFestival> call() throws IOException, InterruptedException {
@@ -15051,7 +15058,37 @@ public class PlaaniseppApp extends Application {
             choice.initOwner(stage);
             choice.setTitle("Avalda veebivaade");
             choice.setHeaderText("Vali festival, mille õigustega avaldad");
-            choice.showAndWait().ifPresent(selected -> reviewWebPublication(catalog, selected.festival(), configuration, openBrowser));
+            choice.showAndWait().ifPresent(selected ->
+                    reviewWebPublication(catalog, selected.festival(), null, configuration, openBrowser));
+        });
+    }
+
+    private void showPublications(SharedDriveCatalog catalog, File configuration,
+                                  java.util.function.Consumer<java.net.URI> openBrowser) {
+        var list = new javafx.concurrent.Task<List<SharedDriveCatalog.Publication>>() {
+            @Override
+            protected List<SharedDriveCatalog.Publication> call() throws IOException, InterruptedException {
+                return catalog.publications(googleDrive.signInToCatalog(configuration.toPath(), openBrowser));
+            }
+        };
+        runDriveTask(list, "Loen avaldatud veebivaateid…", views -> {
+            driveStatusLabel.setVisible(false);
+            PublishedViewsDialog.show(stage, catalog, views, openBrowser).ifPresent(selected -> {
+                if (selected.update()) {
+                    reviewWebPublication(catalog, null, selected.view(), configuration, openBrowser);
+                    return;
+                }
+                var revoke = new javafx.concurrent.Task<Void>() {
+                    @Override
+                    protected Void call() throws IOException, InterruptedException {
+                        String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
+                        catalog.revokePublication(token, selected.view());
+                        return null;
+                    }
+                };
+                runDriveTask(revoke, "Sulgen jagamislinki…", ignored ->
+                        showPublications(catalog, configuration, openBrowser));
+            });
         });
     }
 
@@ -15060,7 +15097,9 @@ public class PlaaniseppApp extends Application {
     }
 
     private void reviewWebPublication(SharedDriveCatalog catalog, SharedDriveCatalog.Festival festival,
+                                      SharedDriveCatalog.Publication existing,
                                       File configuration, java.util.function.Consumer<java.net.URI> openBrowser) {
+        boolean updating = existing != null;
         WebViewExporter.WebView view;
         byte[] png;
         try {
@@ -15079,33 +15118,40 @@ public class PlaaniseppApp extends Application {
 
         var confirmation = UiTheme.dialog(new Alert(Alert.AlertType.CONFIRMATION));
         confirmation.initOwner(stage);
-        confirmation.setTitle("Avalda veebivaade");
+        confirmation.setTitle(updating ? "Uuenda jagamislinki" : "Avalda veebivaade");
         confirmation.setHeaderText("Kontrolli loataotluse vaadet brauseris");
-        var message = new Label("Lingi saanud inimene näeb eelvaates olevat aluskaarti ja objektinimesid "
+        String target = updating
+                ? "Praegune veebivaade\n" + PublishedViewsDialog.description(existing) + "\n\n"
+                    + "Sama link hakkab näitama praegu avatud plaani „" + plan.name() + "“. "
+                    + "Kõik senised lingi saajad näevad uut vaadet lehe uuesti avamisel.\n\n"
+                : "";
+        var message = new Label(target + "Lingi saanud inimene näeb eelvaates olevat aluskaarti ja objektinimesid "
                 + "ilma sisse logimata. Avaldatakse eelvaate loomise hetke seis.");
         message.setWrapText(true);
         message.setMinHeight(Region.USE_PREF_SIZE);
         confirmation.getDialogPane().setContent(message);
-        confirmation.getDialogPane().setPrefWidth(460);
-        var publish = new ButtonType("Avalda veebivaade", ButtonBar.ButtonData.OK_DONE);
+        confirmation.getDialogPane().setPrefWidth(updating ? 540 : 460);
+        var publish = new ButtonType(updating ? "Uuenda sama linki" : "Avalda veebivaade", ButtonBar.ButtonData.OK_DONE);
         confirmation.getButtonTypes().setAll(publish, ButtonType.CANCEL);
         if (confirmation.showAndWait().orElse(ButtonType.CANCEL) != publish) return;
         var upload = new javafx.concurrent.Task<java.net.URI>() {
             @Override
             protected java.net.URI call() throws IOException, InterruptedException {
                 String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
-                return catalog.publishPermitView(token, festival, view.json(), png);
+                return updating ? catalog.updatePermitView(token, existing, view.json(), png)
+                        : catalog.publishPermitView(token, festival, view.json(), png);
             }
         };
-        runDriveTask(upload, "Avaldan veebivaadet…", this::showPublishedWebView);
+        runDriveTask(upload, updating ? "Uuendan veebivaadet…" : "Avaldan veebivaadet…",
+                link -> showPublishedWebView(link, updating));
     }
 
-    private void showPublishedWebView(java.net.URI link) {
-        setDriveStatus("Veebivaade on avaldatud.", false);
+    private void showPublishedWebView(java.net.URI link, boolean updated) {
+        setDriveStatus(updated ? "Veebivaade on uuendatud. Jagamislink jäi samaks." : "Veebivaade on avaldatud.", false);
         var done = UiTheme.dialog(new Alert(Alert.AlertType.INFORMATION));
         done.initOwner(stage);
-        done.setTitle("Veebivaade avaldatud");
-        done.setHeaderText("Jagamislink");
+        done.setTitle(updated ? "Veebivaade uuendatud" : "Veebivaade avaldatud");
+        done.setHeaderText(updated ? "Jagamislink jäi samaks" : "Jagamislink");
         var field = new TextField(link.toString());
         field.setEditable(false);
         field.setPrefWidth(460);
@@ -15906,6 +15952,9 @@ public class PlaaniseppApp extends Application {
             } else if (failure instanceof PlanFileSession.FileConflict) {
                 setDriveStatus("Saatmine peatatud. Kohalik fail muutus.", true);
                 if (generation == planStatusGeneration) resolveLocalFileConflict();
+            } else if (failure instanceof SharedDriveCatalog.PublicationConflict conflict) {
+                setDriveStatus(conflict.getMessage(), true);
+                if (stage.isShowing() && PublishedViewsDialog.showConflict(stage)) webPublications(true);
             } else {
                 String details = failure.getMessage();
                 setDriveStatus(details == null || details.isBlank()

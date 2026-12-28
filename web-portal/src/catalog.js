@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { readDriveRevision } from './drive-reader.js';
-import { publishView, readSharedView } from './publications.js';
+import { listPublications, publishView, readSharedView, revokePublication, updatePublication } from './publications.js';
 
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const id = /^[A-Za-z0-9_-]{1,128}$/;
@@ -274,6 +274,9 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity, driveFetch 
         }
       }
       const publication = request.method === 'POST' && path.match(/^\/v1\/festivals\/([A-Za-z0-9_-]{1,128})\/publications$/);
+      const publications = request.method === 'GET' && path === '/v1/publications';
+      const update = request.method === 'PUT' && path.match(/^\/v1\/publications\/([a-f0-9-]{36})$/);
+      const revoke = request.method === 'POST' && path.match(/^\/v1\/publications\/([a-f0-9-]{36})\/revoke$/);
       if (request.method === 'GET' && path === '/v1/team/config') {
         return json({ clientId: env.GOOGLE_WEB_CLIENT_ID || null });
       }
@@ -285,7 +288,9 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity, driveFetch 
       const history = request.method === 'GET' && match?.[3] === '/revisions';
       const resolve = request.method === 'POST' && match?.[3] === '/resolve';
       const write = request.method === 'PUT' && match && match[3] !== '/resolve';
-      if (!list && !webList && !history && !resolve && !write && !publication && !content) return json({ error: 'not_found' }, 404);
+      if (!list && !webList && !history && !resolve && !write && !publication && !publications && !update && !revoke && !content) {
+        return json({ error: 'not_found' }, 404);
+      }
       const token = request.headers.get('Authorization')?.match(/^Bearer ([\w.-]{1,4096})$/)?.[1];
       if (!token) return json({ error: 'sign_in_required' }, 401);
       const audience = webList ? env.GOOGLE_WEB_CLIENT_ID : env.GOOGLE_CLIENT_ID;
@@ -308,9 +313,12 @@ export function createCatalog(verifyIdentity = verifyGoogleIdentity, driveFetch 
           return json(listing);
         }
         if (webList) return json(await listWebFestivals(env.CATALOG, identity.subject));
+        if (publications) return await listPublications(env.CATALOG, identity.subject);
+        if (update) return await updatePublication(request, env, update[1], identity);
+        if (revoke) return await revokePublication(env.CATALOG, identity.subject, revoke[1]);
         if (publication) {
           await editorFolder(env.CATALOG, publication[1], identity.subject);
-          return await publishView(request, env);
+          return await publishView(request, env, publication[1], identity);
         }
         const [, festivalId, planId, revision] = match;
         if (history) return await revisionHistory(env.CATALOG, identity.subject, festivalId, planId);

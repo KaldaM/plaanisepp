@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { SignJWT, generateKeyPair } from 'jose';
 import { createCatalog, verifyGoogleIdentity } from '../src/catalog.js';
 
-const migration = ['0001_catalog.sql', '0002_revision_history.sql', '0003_drive_revision_details.sql', '0004_resolve_revision_conflicts.sql']
+const migration = ['0001_catalog.sql', '0002_revision_history.sql', '0003_drive_revision_details.sql',
+  '0004_resolve_revision_conflicts.sql', '0005_publications.sql', '0006_publication_revisions.sql']
   .map(name => readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8')).join('\n');
 const fixtureHash = 'a'.repeat(64);
 const audience = 'test-client';
@@ -55,9 +56,10 @@ function fixture(t, verifyIdentity = async token => ({ subject: token, name: tok
     },
   };
   const app = createCatalog(verifyIdentity, driveFetch);
-  return (path, user, body, method = body === undefined ? 'GET' : 'PUT') => app.fetch(new Request('https://catalog.example' + path, {
+  return (path, user, body, method = body === undefined ? 'GET' : 'PUT', headers = {}) => app.fetch(new Request('https://catalog.example' + path, {
     method,
     headers: {
+      ...headers,
       ...(user ? { Authorization: 'Bearer ' + user } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
@@ -163,6 +165,150 @@ test('only editors can publish a PERMIT snapshot and anyone with its link can vi
   assert.equal((await request('/share/00000000-0000-0000-0000-000000000000')).status, 404);
 });
 
+test('a stable link switches snapshots only after an authorized and complete conditional update', async t => {
+  const stored = new Map();
+  let beforeWrite = () => {};
+  const request = fixture(t, undefined, {
+    PUBLICATIONS: {
+      put: async (key, value) => {
+        await beforeWrite();
+        stored.set(key, value);
+      },
+      get: key => stored.has(key) ? { json: async () => JSON.parse(stored.get(key)) } : null,
+    },
+    ASSETS: { fetch: async () => new Response('__PLAN_DATA__ __MAP_DATA__') },
+  });
+  const snapshot = name => ({
+    plan: { schemaVersion: 1, profile: 'PERMIT', name, exportedAt: '2026-11-30T12:00:00Z',
+      pixelsPerMeter: 1, map: { src: '', width: 0, height: 0 }, objects: [], entries: [] },
+    mapPng: '',
+  });
+  const publish = async () => (await (await request('/v1/festivals/test-festival/publications',
+    'editor-b', snapshot('Esimene'), 'POST')).json()).id;
+  const id = await publish();
+  const independent = await publish();
+  const path = '/v1/publications/' + id;
+  const read = async key => (await request('/share/' + key)).text();
+  const update = (revision, name, user = 'editor-a') =>
+    request(path, user, snapshot(name), 'PUT', { 'If-Match': '"' + revision + '"' });
+  const current = async () => (await (await request('/v1/publications', 'editor-b')).json())
+    .publications.find(view => view.id === id);
+  const original = await current();
+  assert.equal(original.revisionId, id);
+  assert.equal((await request(path, 'editor-a', snapshot('Uus'))).status, 428);
+  for (const [user, status] of [[null, 401], ['outsider', 404], ['reader', 404]]) {
+    assert.equal((await update(id, 'Uus', user)).status, status);
+  }
+  const invalid = snapshot('Uus');
+  invalid.plan.profile = 'TECHNICIAN';
+  assert.equal((await request(path, 'editor-b', invalid, 'PUT', { 'If-Match': '"' + id + '"' })).status, 400);
+  assert.equal(stored.size, 2);
+  beforeWrite = () => { throw new Error('test storage failure'); };
+  assert.equal((await update(id, 'Katkestus')).status, 503);
+  assert.deepEqual(await current(), original);
+  assert.match(await read(id), /Esimene/);
+
+  beforeWrite = () => {};
+  const changed = await update(id, 'Teine');
+  assert.equal(changed.status, 200);
+  const saved = await changed.json();
+  assert.equal(saved.id, id);
+  assert.notEqual(saved.revisionId, id);
+  const latest = await current();
+  assert.equal(latest.revisionId, saved.revisionId);
+  assert.equal(latest.publishedAt, original.publishedAt);
+  assert.equal(latest.updatedBy, 'Korraldaja A');
+  assert.ok(Date.parse(latest.updatedAt));
+  assert.deepEqual(await (await update(id, 'Teine')).json(), saved);
+  assert.equal((await update(id, 'Vananenud', 'editor-b')).status, 409);
+  assert.equal(stored.size, 3);
+  assert.match(await read(id), /Teine/);
+  assert.match(await read(independent), /Esimene/);
+  assert.equal((await request('/share/' + saved.revisionId)).status, 404);
+
+  // Another editor changes the link while the first upload is still writing to R2.
+  beforeWrite = async () => {
+    beforeWrite = () => {};
+    assert.equal((await update(latest.revisionId, 'Kolmas', 'editor-b')).status, 200);
+  };
+  assert.equal((await update(latest.revisionId, 'Hilinenud')).status, 409);
+  assert.match(await read(id), /Kolmas/);
+  const third = await current();
+  beforeWrite = async () => {
+    assert.equal((await request(path + '/revoke', 'editor-b', undefined, 'POST')).status, 200);
+  };
+  assert.equal((await update(third.revisionId, 'Pooleli')).status, 409);
+  assert.equal((await update(third.revisionId, 'Suletud')).status, 404);
+  assert.equal((await request('/share/' + id)).status, 404);
+  assert.equal((await request('/share/' + independent)).status, 200);
+});
+
+test('editors can revoke one snapshot without affecting a newer link to the same plan', async t => {
+  const stored = new Map();
+  const reads = [];
+  const request = fixture(t, undefined, {
+    PUBLICATIONS: {
+      put: (key, value) => stored.set(key, value),
+      get: key => {
+        reads.push(key);
+        return stored.has(key) ? { json: async () => JSON.parse(stored.get(key)) } : null;
+      },
+    },
+    ASSETS: { fetch: async () => new Response('__PLAN_DATA__ __MAP_DATA__') },
+  });
+  const upload = {
+    plan: { schemaVersion: 1, profile: 'PERMIT', name: 'Lava', exportedAt: '2026-11-30T12:00:00Z',
+      pixelsPerMeter: 1, map: { src: '', width: 0, height: 0 }, objects: [], entries: [] },
+    mapPng: '',
+  };
+  const publish = async festival => (await (await request('/v1/festivals/' + festival + '/publications',
+    'editor-a', upload, 'POST')).json()).id;
+  const first = await publish('test-festival');
+  upload.plan.pixelsPerMeter = 2;
+  const second = await publish('test-festival');
+  const other = await publish('other-festival');
+  const list = '/v1/publications';
+  const close = id => list + '/' + id + '/revoke';
+  const views = async user => (await (await request(list, user)).json()).publications;
+  assert.equal((await request(list)).status, 401);
+  assert.equal((await request(close(first), null, undefined, 'POST')).status, 401);
+  for (const user of ['reader', 'outsider']) {
+    assert.deepEqual(await views(user), []);
+    assert.equal((await request(close(first), user, undefined, 'POST')).status, 404);
+  }
+  assert.equal((await views('editor-a')).length, 3);
+  const team = await views('editor-b');
+  assert.equal(team.length, 2);
+  assert.ok(team.every(p => p.festivalName === 'Testfestival 2026' && p.planName === 'Lava'
+    && p.publishedBy === 'Korraldaja A' && p.revokedAt === null && Date.parse(p.publishedAt)));
+  assert.equal((await request(close(other), 'editor-b', undefined, 'POST')).status, 404);
+  assert.equal((await request(close(first), 'editor-b')).status, 404);
+  assert.equal((await request('/share/' + first)).status, 200);
+  assert.equal((await request(close(first), 'editor-b', undefined, 'POST')).status, 200);
+  const closed = (await views('editor-a')).find(p => p.id === first);
+  assert.ok(Date.parse(closed.revokedAt));
+  assert.equal((await request(close(first), 'editor-a', undefined, 'POST')).status, 200);
+  assert.deepEqual((await views('editor-b')).find(p => p.id === first), closed);
+  const blocked = await request('/share/' + first);
+  assert.equal(blocked.status, 404);
+  assert.deepEqual(await blocked.json(), { error: 'not_found' });
+  assert.deepEqual(reads, ['v2/' + first]);
+  const active = await request('/share/' + second);
+  assert.equal(active.status, 200);
+  assert.match(active.headers.get('Cache-Control'), /no-store/);
+  assert.match(await active.text(), /"pixelsPerMeter":2/);
+  assert.equal((await request('/share/' + other)).status, 200);
+  // Existing links lack festival ownership. Orphaned new uploads must never become legacy links.
+  const legacy = crypto.randomUUID();
+  const orphan = crypto.randomUUID();
+  stored.set('v1/' + legacy, JSON.stringify(upload));
+  stored.set('v2/' + orphan, JSON.stringify(upload));
+  assert.equal((await request('/share/' + legacy)).status, 200);
+  assert.equal((await request('/share/' + orphan)).status, 404);
+  assert.equal((await request(close(legacy), 'editor-a', undefined, 'POST')).status, 404);
+  assert.equal((await views('editor-a')).length, 3);
+});
+
 test('browser sign-in returns only the account’s festival metadata and grants no desktop API access', async t => {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const sign = (subject, client) => new SignJWT({})
@@ -182,6 +328,9 @@ test('browser sign-in returns only the account’s festival metadata and grants 
   assert.equal((await request(path)).status, 401);
   assert.equal((await request(path, desktop)).status, 401);
   assert.equal((await request('/v1/festivals', browser)).status, 401);
+  assert.equal((await request('/v1/publications', browser)).status, 401);
+  assert.equal((await request('/v1/publications/00000000-0000-0000-0000-000000000001/revoke',
+    browser, undefined, 'POST')).status, 401);
   assert.equal((await request(festivalPath + '/revisions', browser, left)).status, 401);
   assert.deepEqual(await (await request(path, outsider)).json(), { festivals: [] });
 
