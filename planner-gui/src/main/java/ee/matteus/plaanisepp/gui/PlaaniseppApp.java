@@ -15952,6 +15952,9 @@ public class PlaaniseppApp extends Application {
             } else if (failure instanceof PlanFileSession.FileConflict) {
                 setDriveStatus("Saatmine peatatud. Kohalik fail muutus.", true);
                 if (generation == planStatusGeneration) resolveLocalFileConflict();
+            } else if (failure instanceof SharedDriveCatalog.PublicationConflict conflict) {
+                setDriveStatus(conflict.getMessage(), true);
+                if (stage.isShowing() && PublishedViewsDialog.showConflict(stage)) webPublications(true);
             } else {
                 String details = failure.getMessage();
                 setDriveStatus(details == null || details.isBlank()

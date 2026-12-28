@@ -78,9 +78,9 @@ class PublishedViewsTest {
             catalog.revokePublication("editor", active);
             assertEquals(List.of("GET /v1/publications", "PUT /v1/publications/" + id,
                     "POST /v1/publications/" + id + "/revoke"), calls);
-            var conflict = assertThrows(IOException.class, () ->
+            var conflict = assertThrows(SharedDriveCatalog.PublicationConflict.class, () ->
                     catalog.updatePermitView("editor", active, "{\"name\":\"Aegunud\"}", new byte[0]));
-            assertTrue(conflict.getMessage().contains("muutus"));
+            assertEquals("Veebivaade muutus vahepeal.", conflict.getMessage());
             assertThrows(IOException.class, () -> catalog.revokePublication("reader", active));
         } finally {
             server.stop(0);

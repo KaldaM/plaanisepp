@@ -16,6 +16,7 @@ import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
@@ -29,6 +30,25 @@ final class PublishedViewsDialog {
     private PublishedViewsDialog() {}
 
     record Choice(Publication view, boolean update) {}
+
+    static boolean showConflict(Window owner) {
+        var alert = UiTheme.dialog(new Alert(Alert.AlertType.WARNING));
+        alert.initOwner(owner);
+        alert.setTitle("Veebivaate uuendamine");
+        alert.setHeaderText("Veebivaade muutus vahepeal");
+        var message = new Label("Pärast loendi avamist uuendati veebivaadet või suleti link. "
+                + "Sinu muudatusi ei avaldatud. Need on selles aknas alles.\n\n"
+                + "Ava värske loend ja kontrolli viimast versiooni enne uut avaldamist.");
+        message.setWrapText(true);
+        message.setMinHeight(Region.USE_PREF_SIZE);
+        alert.getDialogPane().setContent(message);
+        alert.getDialogPane().setPrefWidth(490);
+        alert.setResizable(true);
+        var refresh = new ButtonType("Ava värske loend", ButtonBar.ButtonData.OK_DONE);
+        var back = new ButtonType("Tagasi plaani", ButtonBar.ButtonData.CANCEL_CLOSE);
+        alert.getButtonTypes().setAll(refresh, back);
+        return alert.showAndWait().orElse(back) == refresh;
+    }
 
     static Optional<Choice> show(Window owner, SharedDriveCatalog catalog, List<Publication> views,
                                       Consumer<URI> openBrowser) {

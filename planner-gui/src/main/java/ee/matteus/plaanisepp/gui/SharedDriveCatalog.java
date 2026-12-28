@@ -263,19 +263,28 @@ final class SharedDriveCatalog {
                 .header("Authorization", "Bearer " + token).header("User-Agent", "Plaanisepp-Desktop/1");
     }
 
+    static final class PublicationConflict extends IOException {
+        PublicationConflict() {
+            super("Veebivaade muutus vahepeal.");
+        }
+    }
+
     private JsonNode send(HttpRequest request) throws IOException, InterruptedException {
         try (var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build()) {
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
+                if (response.statusCode() == 409 && request.method().equals("PUT")
+                        && request.uri().getPath().startsWith("/v1/publications/")) {
+                    throw new PublicationConflict();
+                }
                 throw new IOException(switch (response.statusCode()) {
                     case 401 -> "Kataloogi sisselogimine aegus või klient ei ole lubatud.";
                     case 404 -> request.uri().getPath().startsWith("/v1/publications/")
                             ? "Veebivaade on suletud, puudub või kontol pole festivali toimetajaõigust."
                             : "Festivali ei leitud või kontol puudub muutmisõigus.";
                     case 413 -> "Veebivaate pakett on avaldamiseks liiga suur.";
-                    case 409, 428 -> request.uri().getPath().startsWith("/v1/publications/")
-                            ? "Veebivaade muutus vahepeal. Ava avaldatud veebivaated uuesti ja kontrolli viimast versiooni."
-                            : request.uri().getPath().endsWith("/resolve")
+                    case 428 -> "Veebivaate versioon puudub. Ava avaldatud veebivaated uuesti.";
+                    case 409 -> request.uri().getPath().endsWith("/resolve")
                             ? "Konfliktiharud muutusid. Ava tiimi plaaniloend uuesti ja tee valik värske seisu põhjal."
                             : "Plaan on juba teise viitega registreeritud või festivalikaust ei klapi.";
                     default -> "Kataloogi päring ebaõnnestus (HTTP " + response.statusCode() + ").";
