@@ -112,4 +112,16 @@ Lisa isiklikku `wrangler.toml` faili näidiskonfiguratsiooni `[[r2_buckets]]` se
 2. Kontrolli brauseris loataotluse eelvaadet ja kinnita avaldamine. Rakendus näitab jagamislinki. Ava see väljalogitud brauseris ja kontrolli kaarti ning objekte.
 3. Muuda töölauaplaani ja kontrolli, et jagatud link näitab endiselt avaldamise hetke seisu. Uus avaldamine annab uue lingi.
 
-Worker hoiab ekspordiandmeid ja PNG-d ühe objektina privaatses R2 hoidlas. Lingi saanud kasutaja saab vaate avada sisselogimiseta. Kohalik link töötab selles arvutis. Esimene katse toetab kuni 12 MiB JSON-päringut; avaldatud vaadete haldus ja avaliku keskkonna juurutamine on järgmised tööd.
+Worker hoiab ekspordiandmeid ja PNG-d ühe objektina privaatses R2 hoidlas. Lingi saanud kasutaja saab vaate avada sisselogimiseta. Kohalik link töötab selles arvutis. Esimene katse toetab kuni 12 MiB JSON-päringut.
+
+## Avaldatud veebivaadete haldamine
+
+Rakenda enne Workeri uuendamist migratsioon `0005_publications.sql` ülal kirjeldatud D1 käsuga. Ava **Fail → Avaldatud veebivaated…**. Loend näitab kõigi nende festivalide avaldamisi, kus sinu konto on toimetaja. Otsi festivali või plaani nime järgi. Igal avaldamisel on oma rida koos avaldamisaja, avaldaja ja olekuga. Nime kõrval olevad kaheksa märki on lingi tunnuse lõpp.
+
+1. Avalda sama katseplaan kaks korda ja ava mõlemad lingid väljalogitud brauseris.
+2. Vali vanem rida ja kontrolli linki. Vajuta **Sulge link…** ja kinnita valik. Suletud rea juures on näha sulgemise aeg.
+3. Laadi mõlemad lingid uuesti. Suletud link peab tagastama HTTP 404. Teine link peab endiselt avanema. Juba avatud leht ja varem salvestatud koopiad jäävad alles.
+
+Töölauaklient küsib loendi teelt `GET /v1/publications` ning sulgeb valitud lingi päringuga `POST /v1/publications/{id}/revoke`. Mõlemad kasutavad töölauakonto ID-tokenit. Sulgemine jätab plaani Drive’is ja avaldatud hetktõmmise privaatses R2 hoidlas alles. Sama lingi korduv sulgemine säilitab algse sulgemisaja.
+
+Enne haldusloendi lisamist loodud linkidel puudub seos festivaliga. Need avanevad varasema aadressiga ja jäävad loendist välja. Uuesti avaldamisel saad hallatava lingi. Varasem link jääb seejuures tööle.

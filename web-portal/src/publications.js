@@ -91,7 +91,7 @@ async function readUpload(request) {
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
-export async function publishView(request, env) {
+export async function publishView(request, env, festivalId, identity) {
   if (!env.PUBLICATIONS || !env.ASSETS) return json({ error: 'publication_unavailable' }, 503);
   const template = await env.ASSETS.fetch(new URL('/viewer/v1.txt', request.url));
   if (!template.ok) return json({ error: 'publication_unavailable' }, 503);
@@ -99,13 +99,45 @@ export async function publishView(request, env) {
   const upload = await readUpload(request);
   if (upload.error) return json({ error: upload.error }, upload.status);
   const id = crypto.randomUUID();
-  await env.PUBLICATIONS.put('v1/' + id, JSON.stringify(upload.body));
+  // Keep managed snapshots separate from legacy links without festival metadata.
+  await env.PUBLICATIONS.put('v2/' + id, JSON.stringify(upload.body));
+  await env.CATALOG.prepare(`
+    INSERT INTO publications (id, festival_id, plan_name, published_at, published_by)
+    VALUES (?, ?, ?, ?, ?)
+  `).bind(id, festivalId, upload.body.plan.name, new Date().toISOString(), identity.name).run();
+  return json({ id });
+}
+
+export async function listPublications(db, subject) {
+  const { results } = await db.prepare(`
+    SELECT p.id, f.name AS festivalName, p.plan_name AS planName, p.published_at AS publishedAt,
+           p.published_by AS publishedBy, p.revoked_at AS revokedAt
+      FROM publications p JOIN festivals f ON f.id = p.festival_id
+      JOIN festival_members m ON m.festival_id = p.festival_id
+     WHERE m.google_subject = ? AND m.role = 'editor'
+     ORDER BY p.published_at DESC, p.id
+  `).bind(subject).all();
+  return json({ publications: results });
+}
+
+export async function revokePublication(db, subject, id) {
+  const result = await db.prepare(`
+    UPDATE publications SET revoked_at = COALESCE(revoked_at, ?)
+     WHERE id = ? AND EXISTS (
+       SELECT 1 FROM festival_members WHERE festival_id = publications.festival_id
+         AND google_subject = ? AND role = 'editor')
+  `).bind(new Date().toISOString(), id, subject).run();
+  if (!(result.meta?.changes ?? result.changes)) return json({ error: 'not_found' }, 404);
   return json({ id });
 }
 
 export async function readSharedView(request, env, id) {
+  const publication = await env.CATALOG.prepare(
+    'SELECT revoked_at FROM publications WHERE id = ?'
+  ).bind(id).first();
+  if (publication?.revoked_at) return json({ error: 'not_found' }, 404);
   if (!env.PUBLICATIONS || !env.ASSETS) return json({ error: 'publication_unavailable' }, 503);
-  const view = await env.PUBLICATIONS.get('v1/' + id);
+  const view = await env.PUBLICATIONS.get((publication ? 'v2/' : 'v1/') + id);
   if (!view) return json({ error: 'not_found' }, 404);
   const { plan, mapPng } = await view.json();
   const template = await env.ASSETS.fetch(new URL('/viewer/v1.txt', request.url));

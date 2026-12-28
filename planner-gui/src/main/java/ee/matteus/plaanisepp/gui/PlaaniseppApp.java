@@ -1143,7 +1143,9 @@ public class PlaaniseppApp extends Application {
         MenuItem exportWebItem = new MenuItem("Ekspordi veebivaade…");
         exportWebItem.setOnAction(event -> exportWebView());
         MenuItem publishWebItem = new MenuItem("Avalda veebivaade…");
-        publishWebItem.setOnAction(event -> publishWebView());
+        publishWebItem.setOnAction(event -> webPublications(false));
+        MenuItem publicationsItem = new MenuItem("Avaldatud veebivaated…");
+        publicationsItem.setOnAction(event -> webPublications(true));
         exportMenu.getItems().addAll(exportTextItem, exportImageItem, exportPdfItem);
 
         MenuItem planSettingsItem = new MenuItem("Plaani andmed…");
@@ -1172,6 +1174,7 @@ public class PlaaniseppApp extends Application {
                 exportMenu,
                 exportWebItem,
                 publishWebItem,
+                publicationsItem,
                 new SeparatorMenuItem(),
                 importTartuCabinetsMenuItem,
                 planSettingsItem
@@ -15016,7 +15019,7 @@ public class PlaaniseppApp extends Application {
         WebViewExportDialog.export(stage, plan, organizerView, loadImage(plan.mapImagePath()), getHostServices()::showDocument);
     }
 
-    private void publishWebView() {
+    private void webPublications(boolean manage) {
         if (driveWorker != null) return;
         String address = sharedCatalogAddress();
         if (address.isBlank()) {
@@ -15033,6 +15036,10 @@ public class PlaaniseppApp extends Application {
         File configuration = chooseGoogleConfiguration();
         if (configuration == null) return;
         java.util.function.Consumer<java.net.URI> openBrowser = uri -> getHostServices().showDocument(uri.toString());
+        if (manage) {
+            showPublications(catalog, configuration, openBrowser);
+            return;
+        }
         var festivals = new javafx.concurrent.Task<List<PublishFestival>>() {
             @Override
             protected List<PublishFestival> call() throws IOException, InterruptedException {
@@ -15052,6 +15059,31 @@ public class PlaaniseppApp extends Application {
             choice.setTitle("Avalda veebivaade");
             choice.setHeaderText("Vali festival, mille õigustega avaldad");
             choice.showAndWait().ifPresent(selected -> reviewWebPublication(catalog, selected.festival(), configuration, openBrowser));
+        });
+    }
+
+    private void showPublications(SharedDriveCatalog catalog, File configuration,
+                                  java.util.function.Consumer<java.net.URI> openBrowser) {
+        var list = new javafx.concurrent.Task<List<SharedDriveCatalog.Publication>>() {
+            @Override
+            protected List<SharedDriveCatalog.Publication> call() throws IOException, InterruptedException {
+                return catalog.publications(googleDrive.signInToCatalog(configuration.toPath(), openBrowser));
+            }
+        };
+        runDriveTask(list, "Loen avaldatud veebivaateid…", views -> {
+            driveStatusLabel.setVisible(false);
+            PublishedViewsDialog.show(stage, catalog, views, openBrowser).ifPresent(selected -> {
+                var revoke = new javafx.concurrent.Task<Void>() {
+                    @Override
+                    protected Void call() throws IOException, InterruptedException {
+                        String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
+                        catalog.revokePublication(token, selected);
+                        return null;
+                    }
+                };
+                runDriveTask(revoke, "Sulgen jagamislinki…", ignored ->
+                        showPublications(catalog, configuration, openBrowser));
+            });
         });
     }
 

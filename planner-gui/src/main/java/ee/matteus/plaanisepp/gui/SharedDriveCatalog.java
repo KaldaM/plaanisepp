@@ -161,6 +161,37 @@ final class SharedDriveCatalog {
         return saved.path("conflict").asBoolean() ? AppendResult.CONFLICT : AppendResult.UPDATED;
     }
 
+    record Publication(String id, String festivalName, String planName, String publishedAt,
+                       String publishedBy, String revokedAt) {
+        boolean active() { return revokedAt.isBlank(); }
+    }
+
+    List<Publication> publications(String token) throws IOException, InterruptedException {
+        var rows = send(request("/v1/publications", token).GET().build()).path("publications");
+        if (!rows.isArray()) throw new IOException("Veebivaadete loendit ei saanud lugeda.");
+        var views = new ArrayList<Publication>();
+        for (var row : rows) {
+            if (!row.has("revokedAt") || !(row.get("revokedAt").isNull() || row.get("revokedAt").isTextual())) {
+                throw new IOException("Veebivaate olek puudub.");
+            }
+            views.add(new Publication(id(row, "id"), row.path("festivalName").asText(),
+                    row.path("planName").asText(), row.path("publishedAt").asText(),
+                    row.path("publishedBy").asText(""), row.path("revokedAt").asText("")));
+        }
+        return List.copyOf(views);
+    }
+
+    URI shareLink(Publication view) {
+        return origin.resolve("/share/" + view.id());
+    }
+
+    void revokePublication(String token, Publication view) throws IOException, InterruptedException {
+        if (!view.active() || !validId(view.id())) throw new IOException("Vali aktiivne veebivaade.");
+        var result = send(request("/v1/publications/" + view.id() + "/revoke", token)
+                .POST(HttpRequest.BodyPublishers.noBody()).build());
+        if (!view.id().equals(id(result, "id"))) throw new IOException("Lingi sulgemise kinnitust ei saanud kontrollida.");
+    }
+
     URI publishPermitView(String token, Festival festival, String planJson, byte[] png)
             throws IOException, InterruptedException {
         String path = "/v1/festivals/" + festival.id() + "/publications";
@@ -218,7 +249,9 @@ final class SharedDriveCatalog {
             if (response.statusCode() != 200) {
                 throw new IOException(switch (response.statusCode()) {
                     case 401 -> "Kataloogi sisselogimine aegus või klient ei ole lubatud.";
-                    case 404 -> "Festivali ei leitud või kontol puudub muutmisõigus.";
+                    case 404 -> request.uri().getPath().endsWith("/revoke")
+                            ? "Veebivaadet ei leitud või kontol puudub selle festivali toimetajaõigus."
+                            : "Festivali ei leitud või kontol puudub muutmisõigus.";
                     case 413 -> "Veebivaate pakett on avaldamiseks liiga suur.";
                     case 409 -> request.uri().getPath().endsWith("/resolve")
                             ? "Konfliktiharud muutusid. Ava tiimi plaaniloend uuesti ja tee valik värske seisu põhjal."
