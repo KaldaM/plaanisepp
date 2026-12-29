@@ -24,6 +24,8 @@ Säilitame Java desktopi, `.pplan` failid ja olemasoleva veebieksportija. Google
 
 **Google’i sisselogimine pärast taaskäivitust.** Esimesel sisselogimisel kinnita brauseris konto ja luba Plaanisepal ühendust uuendada. Järgmisel käivitamisel taastab Plaanisepp viimati valitud konto taustal. Kontot näed avavaates ja olekuribal. „Google → Logi välja” eemaldab sellest arvutist salvestatud seansi. Teistes avatud akendes kehtib nende varasem konto kuni loa aegumiseni. Konto vahetamise katkestamisel jääb varasem valik alles.
 
+Kui Google’i seansi uuendamine võrguvea tõttu ebaõnnestub, näitab olekuriba „Google · Ühendus puudub”. Pärast interneti taastumist ava tiimi pilveplaan uuesti. Plaanisepp proovib salvestatud loaga ühendust taastada. Kui oled välja loginud või Google on loa tühistanud, näed „Google · Sisse logimata”.
+
 Linuxis vajab seansi säilitamine programmi `/usr/bin/secret-tool` ja avatud Secret Service’i võtmehoidlat. Windowsis kasutab Plaanisepp süsteemi Credential Lockerit. Turvahoidla puudumisel töötab sisselogimine avatud aknas. Google’i menüüs on siis sellekohane märkus. Sisselogimise JSON-fail peab jääma arvutisse. Kohalikke töökoopiaid saab avada ka ühenduseta.
 
 **Google → Ühenduse seaded:** tiimi kataloogi aadress määrab, millisest serverist küsitakse festivalide ja plaaniversioonide loendit. Sisselogimise JSON-fail määrab Plaanisepa Google’i töölauakliendi. Seda faili vajab praegune testversioon esmasel seadistamisel või kliendi vahetamisel. Igapäevasel kontovahetusel vali „Vaheta Google’i kontot…”.

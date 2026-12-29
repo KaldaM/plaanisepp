@@ -16039,7 +16039,7 @@ public class PlaaniseppApp extends Application {
         googleAccountName = account == null ? "" : account.label();
         googleAccountMenu.hide();
         populateGoogleAccountMenu(account);
-        googleAccountMenu.setText("Google · " + (account == null ? "Sisse logimata" : googleAccountName));
+        googleAccountMenu.setText("Google · " + googleDrive.accountStatus(now));
         googleAccountMenu.setTooltip(null);
         if (account != null) {
             googleAccountMenu.setTooltip(new Tooltip(account.details() + (googleDrive.storageFailed()

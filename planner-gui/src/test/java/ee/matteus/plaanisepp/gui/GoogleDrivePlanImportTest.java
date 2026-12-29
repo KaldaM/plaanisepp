@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -168,9 +169,13 @@ class GoogleDrivePlanImportTest {
     }
 
     private void startGoogle() throws IOException {
+        startGoogle(0);
+    }
+
+    private void startGoogle(int port) throws IOException {
         config = Files.writeString(directory.resolve("oauth.json"),
                 "{\"installed\":{\"client_id\":\"client\",\"client_secret\":\"secret\"}}");
-        server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/token", exchange -> {
             try (exchange) {
                 var fields = parameters(URI.create("http://localhost/?" +
@@ -275,14 +280,39 @@ class GoogleDrivePlanImportTest {
     }
 
     @Test
+    void offlineRefreshKeepsTheAccountAndRecoversOnTheNextCloudAction() throws Exception {
+        startGoogle();
+        var drive = restart();
+        drive.chooseAccount(config, this::approve);
+        var next = restart();
+        int port = server.getAddress().getPort();
+        server.stop(0);
+        server = null;
+        Instant afterExpiry = Instant.now().plusSeconds(3700);
+        assertThrows(IOException.class, () -> drive.restore(config));
+        assertEquals("Ühendus puudub", drive.accountStatus(afterExpiry));
+        assertNull(drive.cachedCatalogToken(afterExpiry));
+        assertThrows(IOException.class, () -> next.restore(config));
+        assertEquals("Ühendus puudub", next.accountStatus(Instant.now()));
+        startGoogle(port);
+        assertEquals("id-2", next.signInToCatalog(config, uri -> fail("Unexpected browser")));
+        assertEquals("Mari", next.accountStatus(Instant.now()));
+        next.signOut();
+        assertEquals("Sisse logimata", next.accountStatus(Instant.now()));
+    }
+
+    @Test
     void temporaryFailureKeepsTheGrantButRevocationClearsIt() throws Exception {
         startGoogle();
         restart().chooseAccount(config, this::approve);
         refreshStatus = 503;
-        assertThrows(IOException.class, () -> restart().restore(config));
+        var drive = restart();
+        assertThrows(IOException.class, () -> drive.restore(config));
+        assertNotEquals("Ühendus puudub", drive.accountStatus(Instant.now()));
         assertFalse(store.saved.isEmpty());
         refreshStatus = 400;
-        assertFalse(restart().restore(config));
+        assertFalse(drive.restore(config));
+        assertEquals("Sisse logimata", drive.accountStatus(Instant.now()));
         assertTrue(store.saved.isEmpty());
     }
 

@@ -38,6 +38,7 @@ final class GoogleDrivePlanImport {
     private final URI tokenEndpoint;
     private final GoogleSessionStore store;
     private boolean remembered;
+    private boolean connectionUnavailable;
     private boolean storageFailed;
     private static final String SCOPE = "openid profile https://www.googleapis.com/auth/drive.file";
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(45);
@@ -86,10 +87,17 @@ final class GoogleDrivePlanImport {
     private void clearSession() {
         session = null;
         catalogIdToken = null;
+        connectionUnavailable = false;
     }
 
     AccountInfo activeAccount(Instant now) {
         return session != null && session.identity().expiresAt().isAfter(now) ? session.identity() : null;
+    }
+
+    String accountStatus(Instant now) {
+        if (connectionUnavailable && (remembered || session != null)) return "Ühendus puudub";
+        var account = activeAccount(now);
+        return account == null ? "Sisse logimata" : account.label();
     }
 
     // A background check must never start a browser sign-in.
@@ -199,7 +207,7 @@ final class GoogleDrivePlanImport {
             throw new IOException("Failil puudub festivalikaust või selle suurus ei sobi importimiseks.");
         }
         byte[] bytes;
-        var response = http.send(get(file + "?alt=media&supportsAllDrives=true", token),
+        var response = send(get(file + "?alt=media&supportsAllDrives=true", token),
                 HttpResponse.BodyHandlers.ofInputStream());
         try (var input = response.body()) {
             checkStatus(response.statusCode());
@@ -407,7 +415,7 @@ final class GoogleDrivePlanImport {
         remembered = true;
         var request = tokenRequest(Map.of("client_id", clientId, "client_secret", required(client, "client_secret"),
                 "grant_type", "refresh_token", "refresh_token", parts[2]));
-        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        var response = send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) {
             if (response.statusCode() == 400 && "invalid_grant".equals(json.readTree(response.body()).path("error").asText())) {
                 signOut();
@@ -481,8 +489,21 @@ final class GoogleDrivePlanImport {
                 .header("Authorization", "Bearer " + token).build();
     }
 
+    private <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)
+            throws IOException, InterruptedException {
+        try {
+            var response = http.send(request, handler);
+            // An HTTP error still means that Google responded.
+            connectionUnavailable = false;
+            return response;
+        } catch (java.net.SocketException | java.net.UnknownHostException | java.net.http.HttpTimeoutException failure) {
+            connectionUnavailable = true;
+            throw new IOException("Ühendus puudub. Kontrolli internetiühendust ja proovi uuesti.", failure);
+        }
+    }
+
     JsonNode readJson(HttpRequest request) throws IOException, InterruptedException {
-        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        var response = send(request, HttpResponse.BodyHandlers.ofString());
         checkStatus(response.statusCode());
         return json.readTree(response.body());
     }
