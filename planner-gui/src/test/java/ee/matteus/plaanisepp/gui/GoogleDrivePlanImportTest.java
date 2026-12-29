@@ -214,6 +214,27 @@ class GoogleDrivePlanImportTest {
     }
 
     @Test
+    void teamFolderReusesSessionAndRestrictsPickerToFestival() throws Exception {
+        startGoogle();
+        var drive = restart();
+        drive.chooseAccount(config, this::approve);
+        assertEquals(account, drive.driveAccount("id-1"));
+        assertThrows(IOException.class, () -> drive.driveAccount("stale"));
+        var grant = drive.festivalAccess(config, uri -> fail("Unexpected picker"), "festival", account, false);
+        assertEquals(account, grant.account());
+        assertThrows(IOException.class, () -> drive.festivalAccess(config, uri -> fail("Unexpected picker"),
+                "festival", "other", false));
+        var error = assertThrows(IOException.class, () -> drive.festivalAccess(config, uri -> {
+            var fields = parameters(uri);
+            assertEquals("festival", fields.get("file_ids"));
+            assertEquals("true", fields.get("allow_folder_selection"));
+            assertEquals(200, callbackStatus(fields.get("redirect_uri") + "?state=" + fields.get("state")
+                    + "&code=test&picked_file_ids=other"));
+        }, "festival", account, true));
+        assertTrue(error.getMessage().contains("festivali"));
+    }
+
+    @Test
     void restartRefreshesBothTokensAndLogoutForgetsTheAccount() throws Exception {
         startGoogle();
         var first = restart();

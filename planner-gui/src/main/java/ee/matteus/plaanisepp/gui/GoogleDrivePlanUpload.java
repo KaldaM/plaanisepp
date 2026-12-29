@@ -34,8 +34,21 @@ final class GoogleDrivePlanUpload {
 
     enum Outcome { SENT, ALREADY_CURRENT, OLDER_SNAPSHOT_SENT }
 
+    record TeamDestination(SharedDriveCatalog.Festival festival, String account) {
+        void check(String folderId) throws IOException {
+            if (!festival.editor() || !festival.folderId().equals(folderId)) {
+                throw new IOException("Plaan ei kuulu valitud festivali kausta või sul puudub toimetajaõigus.");
+            }
+        }
+    }
+
     Outcome upload(Path file, String expectedHash, String planName, Path configuration,
-                   Consumer<URI> openBrowser, String catalogAddress)
+                   Consumer<URI> openBrowser, String catalogAddress) throws IOException, InterruptedException {
+        return upload(file, expectedHash, planName, configuration, openBrowser, catalogAddress, null);
+    }
+
+    Outcome upload(Path file, String expectedHash, String planName, Path configuration,
+                   Consumer<URI> openBrowser, String catalogAddress, TeamDestination team)
             throws IOException, InterruptedException {
         Path lockPath = sibling(file, ".upload.lock");
         try (var channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -43,14 +56,14 @@ final class GoogleDrivePlanUpload {
             if (lock == null) {
                 throw new IOException("Seda töökoopiat saadetakse juba pilve.");
             }
-            return uploadLocked(file, expectedHash, planName, configuration, openBrowser, catalogAddress);
+            return uploadLocked(file, expectedHash, planName, configuration, openBrowser, catalogAddress, team);
         } catch (OverlappingFileLockException exception) {
             throw new IOException("Seda töökoopiat saadetakse juba pilve.");
         }
     }
 
     private Outcome uploadLocked(Path file, String expectedHash, String planName, Path configuration,
-                                 Consumer<URI> openBrowser, String catalogAddress)
+                                 Consumer<URI> openBrowser, String catalogAddress, TeamDestination team)
             throws IOException, InterruptedException {
         PlanFileSession.checkVersion(file, expectedHash);
         var repository = LocalPlanWorkingCopyRepository.openDefault();
@@ -62,6 +75,15 @@ final class GoogleDrivePlanUpload {
         if (pending != null && source != null && source.fileId().equals(pending.fileId())) {
             clearPending(journal, snapshot);
             pending = null;
+        }
+        if (team != null) {
+            if (source != null) team.check(source.festivalFolderId());
+            if (pending != null) {
+                team.check(pending.folderId());
+                if (!team.account().equals(pending.account())) {
+                    throw new IOException("Jätka pooleli saatmist sama Google’i kontoga.");
+                }
+            }
         }
         if (pending == null && source != null && expectedHash.equals(source.sourceSha256())) {
             return Outcome.ALREADY_CURRENT;
@@ -82,13 +104,15 @@ final class GoogleDrivePlanUpload {
         GoogleDrivePlanImport.Authorization access;
         String parent;
         JsonNode folder;
-        if (destination == null) {
+        if (destination == null && team == null) {
             access = drive.chooseFestivalFolder(configuration, openBrowser);
             parent = access.selectedId();
             folder = readFestivalFolder(parent, access.token());
         } else {
-            parent = destination.festivalFolderId();
-            access = drive.authorizeKnownPlan(configuration, openBrowser, destination);
+            parent = destination == null ? team.festival().folderId() : destination.festivalFolderId();
+            access = destination == null
+                    ? drive.festivalAccess(configuration, openBrowser, parent, team.account(), false)
+                    : drive.authorizeKnownPlan(configuration, openBrowser, destination);
             folder = null;
             try {
                 folder = readFestivalFolder(parent, access.token());
@@ -98,9 +122,14 @@ final class GoogleDrivePlanUpload {
                 }
             }
             if (folder == null || !folder.path("isAppAuthorized").asBoolean()) {
-                access = drive.authorize(configuration, openBrowser, destination);
+                access = destination == null
+                        ? drive.festivalAccess(configuration, openBrowser, parent, team.account(), true)
+                        : drive.authorize(configuration, openBrowser, destination);
                 folder = readFestivalFolder(parent, access.token());
             }
+        }
+        if (team != null && !team.account().equals(access.account())) {
+            throw new IOException("Vali sama Google’i konto, millega avasid tiimi plaanid.");
         }
         if (!folder.path("isAppAuthorized").asBoolean()
                 || !folder.path("mimeType").asText().equals("application/vnd.google-apps.folder")

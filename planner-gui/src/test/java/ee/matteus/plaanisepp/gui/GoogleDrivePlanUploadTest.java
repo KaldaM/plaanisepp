@@ -17,6 +17,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GoogleDrivePlanUploadTest {
     @Test
+    void teamUploadRequiresEditorAndMatchingFolderAndRejectsDuplicateRegistration() throws Exception {
+        var festival = new SharedDriveCatalog.Festival("fest", "Festival", "folder", true, java.util.List.of());
+        var viewer = new SharedDriveCatalog.Festival("fest", "Festival", "folder", false, java.util.List.of());
+        var team = new GoogleDrivePlanUpload.TeamDestination(festival, "user");
+        assertTrue(SharedDriveCatalogDialog.canRegister(festival, null));
+        assertFalse(SharedDriveCatalogDialog.canRegister(viewer, null));
+        team.check("folder");
+        assertThrows(IOException.class, () -> team.check("wrong"));
+        assertThrows(IOException.class, () -> new GoogleDrivePlanUpload.TeamDestination(viewer, "user").check("folder"));
+        var source = new CloudPlanRevision("client", "user", "folder", "folder", "file",
+                "plan", "revision", "", "a".repeat(64), Instant.now());
+        var ref = new SharedDriveCatalog.PlanRef("plan", "Test", "folder", "file", "a".repeat(64),
+                false, false, DriveRevisionDetails.UNKNOWN);
+        assertTrue(SharedDriveCatalogDialog.canRegister(festival, source));
+        assertFalse(SharedDriveCatalogDialog.canRegister(new SharedDriveCatalog.Festival("fest", "Festival", "folder",
+                true, java.util.List.of(ref)), source));
+    }
+
+    @Test
     void staleWindowStopsBeforeDriveSignIn(@TempDir Path directory) throws Exception {
         var first = new PlanFileSession();
         var second = new PlanFileSession();

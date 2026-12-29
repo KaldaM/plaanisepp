@@ -15263,6 +15263,10 @@ public class PlaaniseppApp extends Application {
     }
 
     private void uploadDrivePlan() {
+        uploadDrivePlan(null);
+    }
+
+    private void uploadDrivePlan(GoogleDrivePlanUpload.TeamDestination team) {
         if (driveWorker != null) {
             return;
         }
@@ -15305,9 +15309,20 @@ public class PlaaniseppApp extends Application {
                                     ? "Google Drive: luba brauseris plaani festivalikaust."
                                     : "Google Drive: kinnita brauseris plaaniga seotud konto.", false));
                             getHostServices().showDocument(uri.toString());
-                        }, catalogAddress);
+                        }, catalogAddress, team);
                 try {
                     var updated = syncCatalogOutbox(file, catalogAddress, configuration, false);
+                    if (team != null && updated == SharedDriveCatalog.AppendResult.NOT_REGISTERED) {
+                        var repository = LocalPlanWorkingCopyRepository.openDefault();
+                        var copy = repository.findWorkingCopy(file).orElseThrow(() -> new IOException("Töökoopiat ei leitud."));
+                        var source = copy.cloudRevision();
+                        team.check(source.festivalFolderId());
+                        String title = repository.confirmedPlanName(copy);
+                        String token = googleDrive.signInToCatalog(configuration.toPath(),
+                                uri -> getHostServices().showDocument(uri.toString()), source);
+                        var details = googleDrive.verifyCatalogSource(source);
+                        new SharedDriveCatalog(catalogAddress).register(token, team.festival(), title, source, details);
+                    }
                     return new DriveUploadResult(outcome, updated, "");
                 } catch (IOException failure) {
                     String details = failure.getMessage();
@@ -15325,6 +15340,11 @@ public class PlaaniseppApp extends Application {
             if (!registered && local != null) recentPlanFiles.remove(local.toPath());
             recentPlanFiles.remember(file.toFile());
             if (result.catalogError() != null && !result.catalogError().isBlank()) {
+                if (team != null) {
+                    showError("Plaan salvestati Drive’i, kuid tiimi lisamine ebaõnnestus",
+                            result.catalogError() + "\nAva tiimi pilveplaanid ja vali uuesti „Lisa avatud plaan”.");
+                    return;
+                }
                 setDriveStatus("Drive’is salvestatud. Vali Google → Uuenda tiimi plaani viidet. "
                         + result.catalogError(), true);
                 return;
@@ -15332,6 +15352,10 @@ public class PlaaniseppApp extends Application {
             if (result.catalogResult() == SharedDriveCatalog.AppendResult.CONFLICT
                     && result.outcome() != GoogleDrivePlanUpload.Outcome.OLDER_SNAPSHOT_SENT) {
                 setDriveStatus("Versioon salvestatud. Plaanil on mitu haru.", true);
+                return;
+            }
+            if (team != null && result.outcome() != GoogleDrivePlanUpload.Outcome.OLDER_SNAPSHOT_SENT) {
+                setDriveStatus("Plaan on Drive’is ja festivali „" + team.festival().name() + "” kataloogis.", false);
                 return;
             }
             String message = switch (result.outcome()) {
@@ -15486,7 +15510,7 @@ public class PlaaniseppApp extends Application {
             protected SharedCatalogSession call() throws IOException, InterruptedException {
                 String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
                 var listing = catalog.festivals(token);
-                return new SharedCatalogSession(listing, findCatalogRegistrationSource(local));
+                return new SharedCatalogSession(listing, findCatalogRegistrationSource(local), googleDrive.driveAccount(token));
             }
         };
         runDriveTask(task, "Avan tiimi kataloogi…", session -> {
@@ -15506,28 +15530,14 @@ public class PlaaniseppApp extends Application {
                 listing = new SharedDriveCatalog.Listing(listing.subject(), List.of(festival));
             }
             var workingCopy = session.source();
-            String folder = workingCopy != null && java.util.Objects.equals(current, planFileSession.currentFile())
-                    ? workingCopy.cloudRevision().festivalFolderId() : "";
-            SharedDriveCatalogDialog.show(stage, listing, folder, previousSelection).ifPresent(choice -> {
+            var source = workingCopy == null ? null : workingCopy.cloudRevision();
+            SharedDriveCatalogDialog.show(stage, listing, source, plan.name(), previousSelection).ifPresent(choice -> {
                 if (choice.register()) {
-                    if (planDocumentState.hasUnsavedChanges()) {
-                        setDriveStatus("Töökoopial on pilve saatmata muudatusi. Vali esmalt „Saada pilve”.", true);
+                    if (!java.util.Objects.equals(current, planFileSession.currentFile())) {
+                        setDriveStatus("Avatud plaan muutus. Ava tiimi pilveplaanid uuesti.", true);
                         return;
                     }
-                    var register = new javafx.concurrent.Task<Void>() {
-                        @Override
-                        protected Void call() throws IOException, InterruptedException {
-                            var repository = LocalPlanWorkingCopyRepository.openDefault();
-                            String title = repository.confirmedPlanName(workingCopy);
-                            CloudPlanRevision source = workingCopy.cloudRevision();
-                            String token = googleDrive.signInToCatalog(configuration.toPath(), openBrowser);
-                            var details = googleDrive.verifyCatalogSource(source);
-                            catalog.register(token, choice.festival(), title, source, details);
-                            return null;
-                        }
-                    };
-                    runDriveTask(register, "Lisan Drive’i versiooni kataloogi…",
-                            ignored -> setDriveStatus("Plaan lisati festivali kataloogi.", false));
+                    uploadDrivePlan(new GoogleDrivePlanUpload.TeamDestination(choice.festival(), session.driveAccount()));
                 } else if (choice.compare()) {
                     var heads = choice.festival().plans().stream()
                             .filter(ref -> ref.planId().equals(choice.plan().planId())).toList();
@@ -15654,7 +15664,7 @@ public class PlaaniseppApp extends Application {
     }
 
     private record SharedCatalogSession(SharedDriveCatalog.Listing listing,
-                                        LocalPlanWorkingCopyRepository.WorkingCopy source) {}
+                                        LocalPlanWorkingCopyRepository.WorkingCopy source, String driveAccount) {}
 
     private void showDrivePlans() {
         if (driveWorker != null) {
