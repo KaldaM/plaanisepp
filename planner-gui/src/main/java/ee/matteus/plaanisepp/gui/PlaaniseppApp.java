@@ -15854,7 +15854,12 @@ public class PlaaniseppApp extends Application {
             }
         };
         runDriveTask(download, revision.serviceRead() ? "Avan plaani tiimi teenusekonto kaudu…"
-                : "Avan kataloogis valitud Drive’i versiooni…", file -> openImportedDrivePlan(file, revision.serviceRead()));
+                : "Avan kataloogis valitud Drive’i versiooni…", file -> openImportedDrivePlan(file, revision.serviceRead()),
+                reason -> {
+                    if (SharedDriveCatalogDialog.retryOpen(stage, revision.name(), reason)) {
+                        openCatalogRevision(catalog, revision, configuration, openBrowser);
+                    }
+                });
     }
 
     private LocalPlanWorkingCopyRepository.WorkingCopy findCatalogRegistrationSource(Path local) {
@@ -15935,6 +15940,11 @@ public class PlaaniseppApp extends Application {
 
     private <T> void runDriveTask(javafx.concurrent.Task<T> task, String message,
                                   java.util.function.Consumer<T> onSuccess) {
+        runDriveTask(task, message, onSuccess, null);
+    }
+
+    private <T> void runDriveTask(javafx.concurrent.Task<T> task, String message,
+                                  java.util.function.Consumer<T> onSuccess, java.util.function.Consumer<String> onReadFailure) {
         long generation = planStatusGeneration;
         conflictMonitor.suspend();
         setDriveStatus(message, false);
@@ -15952,6 +15962,9 @@ public class PlaaniseppApp extends Application {
             } else if (failure instanceof PlanFileSession.FileConflict) {
                 setDriveStatus("Saatmine peatatud. Kohalik fail muutus.", true);
                 if (generation == planStatusGeneration) resolveLocalFileConflict();
+            } else if (failure instanceof SharedDriveCatalog.DriveReadFailure && onReadFailure != null) {
+                setDriveStatus("Pilveplaani avamine ebaõnnestus.", true);
+                if (stage.isShowing() && generation == planStatusGeneration) onReadFailure.accept(failure.getMessage());
             } else if (failure instanceof SharedDriveCatalog.PublicationConflict conflict) {
                 setDriveStatus(conflict.getMessage(), true);
                 if (stage.isShowing() && PublishedViewsDialog.showConflict(stage)) webPublications(true);

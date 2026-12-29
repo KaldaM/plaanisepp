@@ -235,12 +235,14 @@ final class SharedDriveCatalog {
             var response = client.send(query, HttpResponse.BodyHandlers.ofInputStream());
             try (var input = response.body()) {
                 if (response.statusCode() != 200) {
+                    if (response.statusCode() == 502 || response.statusCode() == 503) {
+                        throw new DriveReadFailure(response.statusCode());
+                    }
                     throw new IOException(switch (response.statusCode()) {
                         case 401 -> "Logi tiimi kataloogi uuesti sisse.";
                         case 404 -> "Sellel kontol pole valitud plaaniversioonile kataloogis ligipääsu.";
                         case 409 -> "Drive’i fail on muutunud või teisaldatud. Kontrolli plaani asukohta ja versiooni.";
                         case 413 -> "Drive’i faili suurus ei sobi importimiseks.";
-                        case 503 -> "Kataloogi Drive’i lugemisõigus puudub või on aegunud. Palu halduril ühendust uuendada.";
                         default -> "Kataloog ei saanud Drive’i faili lugeda (HTTP " + response.statusCode() + ").";
                     });
                 }
@@ -261,6 +263,16 @@ final class SharedDriveCatalog {
     private HttpRequest.Builder request(String path, String token) {
         return HttpRequest.newBuilder(origin.resolve(path)).timeout(Duration.ofSeconds(20))
                 .header("Authorization", "Bearer " + token).header("User-Agent", "Plaanisepp-Desktop/1");
+    }
+
+    static final class DriveReadFailure extends IOException {
+        DriveReadFailure(int status) {
+            super(status == 503
+                    ? "Tiimi kataloog ei saanud Drive’i lugemisluba. Kui viga kordub, palu halduril kontrollida teenusekonto ühendust."
+                    : "Tiimi kataloog ei saanud faili Drive’ist lugeda. Ühendus võib olla ajutiselt katkenud. "
+                    + "Kui viga kordub, palu halduril kontrollida, kas fail on ikka festivali kaustas "
+                    + "ja teenusekontol on kausta vaatamisõigus.");
+        }
     }
 
     static final class PublicationConflict extends IOException {
