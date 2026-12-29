@@ -1,6 +1,10 @@
 package ee.matteus.plaanisepp.gui;
 
 import java.io.File;
+import java.io.IOException;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.HashMap;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -35,8 +39,9 @@ final class RecentPlanFiles {
                 // Vigane või teise operatsioonisüsteemi tee eemaldatakse loendist.
             }
         }
-        store(existingFiles);
-        return List.copyOf(existingFiles);
+        List<Path> recent = distinctPlans(existingFiles);
+        store(recent);
+        return recent;
     }
 
     void remember(File file) {
@@ -47,7 +52,29 @@ final class RecentPlanFiles {
         LinkedHashSet<Path> orderedFiles = new LinkedHashSet<>();
         orderedFiles.add(path);
         orderedFiles.addAll(load());
-        store(orderedFiles.stream().limit(MAX_FILES).toList());
+        store(distinctPlans(List.copyOf(orderedFiles)).stream().limit(MAX_FILES).toList());
+    }
+
+    private static List<Path> distinctPlans(List<Path> files) {
+        if (files.stream().noneMatch(LocalPlanWorkingCopyRepository::isWorkingCopyPath)) return List.copyOf(files);
+        try {
+            return distinctPlans(files, LocalPlanWorkingCopyRepository.openDefault().workingCopies());
+        } catch (IOException failure) {
+            return List.copyOf(files);
+        }
+    }
+
+    static List<Path> distinctPlans(List<Path> files, List<LocalPlanWorkingCopyRepository.WorkingCopy> copies) {
+        Map<Path, CloudPlanRevision> revisions = new HashMap<>();
+        for (var copy : copies) {
+            if (copy.cloudRevision() != null) revisions.put(copy.localFile(), copy.cloudRevision());
+        }
+        record CloudKey(String folder, String plan) {}
+        var seen = new HashSet<CloudKey>();
+        return files.stream().filter(file -> {
+            var revision = revisions.get(file);
+            return revision == null || seen.add(new CloudKey(revision.festivalFolderId(), revision.catalogPlanId()));
+        }).toList();
     }
 
     void remove(Path path) {

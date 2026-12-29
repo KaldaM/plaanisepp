@@ -81,8 +81,8 @@ final class StartupPlanDialog {
                 Label planName = new Label(recentPlan.planName());
                 planName.getStyleClass().add("row-title");
                 Path path = recentPlan.path();
-                Label directory = new Label(path.getFileName() + " · "
-                        + (path.getParent() == null ? "" : path.getParent()));
+                Label directory = new Label(LocalPlanWorkingCopyRepository.isWorkingCopyPath(path)
+                        ? "Drive’i töökoopia" : path.getFileName() + " · " + (path.getParent() == null ? "" : path.getParent()));
                 directory.getStyleClass().add("muted");
                 setText(null);
                 setGraphic(new VBox(2, planName, directory));

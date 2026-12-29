@@ -9,6 +9,12 @@ final class PlanFileNames {
     private PlanFileNames() {
     }
 
+    static String suggestedName(String planName) {
+        String name = planName.strip().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_")
+                .replaceFirst("[. ]+$", "");
+        return ensurePlanExtension(new File(name.isBlank() ? "Plaan" : name)).getName();
+    }
+
     static File ensurePlanExtension(File file) {
         String fileName = file.getName();
         String lowerCaseName = fileName.toLowerCase(Locale.ROOT);

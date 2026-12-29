@@ -39,9 +39,14 @@ final class PlanDocumentState {
     }
 
     String windowTitle(File currentFile, String accountName) {
+        return windowTitle(currentFile, accountName, "");
+    }
+
+    String windowTitle(File currentFile, String accountName, String planName) {
         String unsavedPrefix = unsavedChanges ? "* " : "";
         String account = accountName.isBlank() ? "" : " · " + accountName;
-        String fileName = currentFile == null ? "" : " - " + currentFile.getName();
+        String fileName = currentFile == null ? "" : " - " + (LocalPlanWorkingCopyRepository.isWorkingCopyPath(currentFile.toPath())
+                ? planName + " · Drive’i töökoopia" : currentFile.getName());
         return unsavedPrefix + APPLICATION_TITLE + account + fileName;
     }
 

@@ -22,6 +22,23 @@ class RecentPlanFilesTest {
             "/ee/matteus/plaanisepp/tests/recent-plans-" + UUID.randomUUID()
     );
 
+    @Test
+    void groupsCloudVersionsByFestivalAndPlanKeepingMostRecentPathAndLocalFiles() {
+        var older = temporaryDirectory.resolve("old.pplan");
+        var newer = temporaryDirectory.resolve("new.pplan");
+        var local = temporaryDirectory.resolve("local.pplan");
+        var other = temporaryDirectory.resolve("other.pplan");
+        var copies = List.of(copy(older, "old", "first"), copy(newer, "new", "first"), copy(other, "file", "other"));
+        assertEquals(List.of(newer, local, other),
+                RecentPlanFiles.distinctPlans(List.of(newer, local, older, other), copies));
+    }
+
+    private static LocalPlanWorkingCopyRepository.WorkingCopy copy(Path path, String id, String festival) {
+        var revision = new CloudPlanRevision("client", "user", "root", festival, id,
+                "same-plan", "revision", "", "a".repeat(64), java.time.Instant.now());
+        return new LocalPlanWorkingCopyRepository.WorkingCopy(UUID.randomUUID(), path, revision, false);
+    }
+
     @AfterEach
     void removePreferences() throws BackingStoreException {
         preferences.removeNode();

@@ -6563,7 +6563,8 @@ public class PlaaniseppApp extends Application {
             File current = planFileSession.currentFile();
             conflictMonitor.track(isDriveWorkingCopyPath(current) ? current : null, sharedCatalogAddress());
         }
-        stage.setTitle(planDocumentState.windowTitle(planFileSession.currentFile(), googleAccountName));
+        File file = planFileSession.currentFile();
+        stage.setTitle(planDocumentState.windowTitle(file, googleAccountName, plan.name()));
         updatePlanTitleLabel();
         updateSaveStatusLabel();
     }
@@ -14651,11 +14652,17 @@ public class PlaaniseppApp extends Application {
         return savePlanToFile(currentPlanFile);
     }
 
+    private String suggestedPlanFileName() {
+        File current = planFileSession.currentFile();
+        return current == null || isDriveWorkingCopyPath(current)
+                ? PlanFileNames.suggestedName(plan.name()) : current.getName();
+    }
+
     private boolean savePlanAs() {
         Optional<File> selectedFile = PlanFileDialogs.choosePlanToSave(
                 stage,
                 planFileSession.initialDirectory(),
-                planFileSession.currentFile()
+                suggestedPlanFileName()
         );
         if (selectedFile.isEmpty()) {
             return false;
@@ -14716,9 +14723,9 @@ public class PlaaniseppApp extends Application {
 
     private void resolveLocalFileConflict() {
         File original = planFileSession.currentFile();
-        var choice = PlanFileDialogs.localConflict(stage, original);
+        var choice = PlanFileDialogs.localConflict(stage, original, suggestedPlanFileName());
         if (choice == PlanFileDialogs.ConflictChoice.SAVE_COPY) {
-            PlanFileDialogs.chooseCopy(stage, original).ifPresent(target -> savePlanUsing(() -> {
+            PlanFileDialogs.chooseCopy(stage, planFileSession.initialDirectory(), suggestedPlanFileName()).ifPresent(target -> savePlanUsing(() -> {
                 planFileSession.saveCopy(plan, target);
                 return target;
             }));
@@ -15315,6 +15322,8 @@ public class PlaaniseppApp extends Application {
                 driveStatusLabel.setVisible(false);
                 return;
             }
+            if (!registered && local != null) recentPlanFiles.remove(local.toPath());
+            recentPlanFiles.remember(file.toFile());
             if (result.catalogError() != null && !result.catalogError().isBlank()) {
                 setDriveStatus("Drive’is salvestatud. Vali Google → Uuenda tiimi plaani viidet. "
                         + result.catalogError(), true);
@@ -15408,8 +15417,7 @@ public class PlaaniseppApp extends Application {
                                      String catalogError) {}
 
     private static boolean isDriveWorkingCopyPath(File file) {
-        return file != null && file.toPath().toAbsolutePath().normalize()
-                .startsWith(LocalPlanWorkingCopyRepository.defaultDirectory().resolve("plans"));
+        return file != null && LocalPlanWorkingCopyRepository.isWorkingCopyPath(file.toPath());
     }
 
     private String sharedCatalogAddress() {
