@@ -16,6 +16,42 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SharedDriveCatalogReadTest {
     @Test
+    void onlyDriveFailuresOfferRetryAndTheSameRevisionCanRecover() throws Exception {
+        var source = new CloudPlanRevision("client", "account-b", "folder", "folder", "file-a", "plan",
+                "file-a", "", "a".repeat(64), Instant.now());
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var statuses = new java.util.concurrent.ConcurrentLinkedQueue<>(List.of(404, 502, 503, 200));
+        server.createContext("/v1/plans/plan/revisions/file-a/content", exchange -> {
+            try (exchange) {
+                int status = statuses.remove();
+                if (status == 200) {
+                    exchange.getResponseHeaders().set("X-Plan-Folder", "folder");
+                    exchange.getResponseHeaders().set("X-Plan-SHA256", source.sourceSha256());
+                    exchange.sendResponseHeaders(200, 3);
+                    exchange.getResponseBody().write(new byte[]{1, 2, 3});
+                } else {
+                    exchange.sendResponseHeaders(status, -1);
+                }
+            }
+        });
+        server.start();
+        try {
+            var catalog = new SharedDriveCatalog("http://127.0.0.1:" + server.getAddress().getPort());
+            var denied = assertThrows(IOException.class, () -> catalog.readRevision("user", source, false));
+            assertFalse(denied instanceof SharedDriveCatalog.DriveReadFailure);
+            var missing = assertThrows(SharedDriveCatalog.DriveReadFailure.class,
+                    () -> catalog.readRevision("user", source, false));
+            assertTrue(missing.getMessage().contains("teenusekontol"));
+            var expired = assertThrows(SharedDriveCatalog.DriveReadFailure.class,
+                    () -> catalog.readRevision("user", source, false));
+            assertTrue(expired.getMessage().contains("lugemisluba"));
+            assertArrayEquals(new byte[]{1, 2, 3}, catalog.readRevision("user", source, false));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void serviceReadChecksBaseWithoutDownloadingAndRejectsChangedContent(@TempDir Path directory) throws Exception {
         var source = new CloudPlanRevision("client", "account-b", "folder", "folder", "file-a", "plan",
                 "file-a", "", "a".repeat(64), Instant.now());

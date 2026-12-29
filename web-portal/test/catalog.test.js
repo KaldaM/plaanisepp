@@ -114,6 +114,64 @@ test('a team member can read only a registered revision in the configured Drive 
   assert.equal(calls.filter(url => url.includes('alt=media')).length, 1);
 });
 
+test('both editors can read a new revision with the Worker identity after membership checks', async t => {
+  const provider = '//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/team/providers/cloudflare';
+  let assertions = 0;
+  const calls = [];
+  const request = fixture(t, undefined, {
+    DRIVE_READER_FOLDER_ID: 'test-folder', DRIVE_READER_ACCOUNT: 'viewer@example.com',
+    DRIVE_READER_PROVIDER: provider, DRIVE_READER_OIDC: { getToken: async () => 'worker-' + ++assertions },
+  }, async (url, options) => {
+    calls.push(url);
+    assert.equal(options.redirect, 'manual');
+    if (url === 'https://sts.googleapis.com/v1/token') {
+      const body = JSON.parse(options.body);
+      assert.equal(body.audience, provider);
+      assert.equal(body.subjectToken, 'worker-' + assertions);
+      assert.equal(options.headers.Authorization, undefined);
+      return Response.json({ access_token: 'federated' });
+    }
+    if (url === 'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/viewer%40example.com:generateAccessToken') {
+      assert.equal(options.headers.Authorization, 'Bearer federated');
+      assert.deepEqual(JSON.parse(options.body).scope, ['https://www.googleapis.com/auth/drive.readonly']);
+      return Response.json({ accessToken: 'viewer' });
+    }
+    assert.equal(options.headers.Authorization, 'Bearer viewer');
+    assert.equal(new URL(url).pathname, '/drive/v3/files/left-file');
+    if (url.includes('alt=media')) return new Response('plan');
+    return Response.json({ parents: ['test-folder'], name: 'new.pplan', trashed: false, size: '4',
+      sha256Checksum: left.sha256, capabilities: { canDownload: true } });
+  });
+  await request(festivalPath, 'editor-a', base);
+  assert.equal((await request(festivalPath + '/revisions', 'editor-a', left)).status, 200);
+  const path = '/v1/plans/test-plan/revisions/left-file/content';
+  assert.equal((await request(path, 'outsider')).status, 404);
+  assert.equal(assertions, 0);
+  for (const user of ['editor-a', 'editor-b']) {
+    const response = await request(path, user);
+    assert.equal(await response.text(), 'plan');
+    assert.equal(response.headers.get('X-Plan-SHA256'), left.sha256);
+  }
+  assert.equal(assertions, 2);
+  assert.equal(calls.length, 8);
+});
+
+test('failed Worker token exchange stops before Drive and keeps credentials private', async t => {
+  for (const failedStep of [1, 2]) {
+    let calls = 0;
+    const request = fixture(t, undefined, {
+      DRIVE_READER_FOLDER_ID: 'test-folder', DRIVE_READER_ACCOUNT: 'viewer@example.com',
+      DRIVE_READER_PROVIDER: '//iam.googleapis.com/projects/123', DRIVE_READER_OIDC: { getToken: () => 'worker' },
+    }, async () => ++calls === failedStep
+      ? new Response('private details', { status: 403 }) : Response.json({ access_token: 'federated' }));
+    await request(festivalPath, 'editor-a', base);
+    const response = await request('/v1/plans/test-plan/revisions/base-file/content', 'editor-b');
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), '');
+    assert.equal(calls, failedStep);
+  }
+});
+
 test('an expired service credential fails without revealing it or asking for a user file grant', async t => {
   const request = fixture(t, undefined, {
     DRIVE_READER_FOLDER_ID: 'test-folder', DRIVE_READER_TOKEN: 'expired-token',

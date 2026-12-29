@@ -77,6 +77,14 @@ Töölaua ID-tokeniga `GET /v1/plans/{planId}/revisions/{fileId}/content` kontro
 2. Lisa B-ga telk, saada pilve ja oota mõlema kinnitust. Ava uus versioon A-ga ning korda saatmist vastassuunas. Kontrolli, et mõlemad telgid säilivad. Märgi konto valik, kausta lubamine ja üksikfaili valimine eraldi.
 3. Ava plaan uuesti pärast teist teadet „Drive’i lugemisluba uuendatud.” ja pärast kataloogi taaskäivitust. Kontrolli, et mõlemal korral avaneks uusim versioon ilma failivalijata.
 
+## Teenusekontoga lugemine Cloudflare’i testportaalis
+
+Kasuta sama testkausta ja vaatajaõigusega teenusekontot. Luba Google Cloudis Drive, IAM, STS ja IAM Service Account Credentials API. Lisa Google Workload Identity Pooli OIDC pakkuja väljastajaga `https://oidc.cloudflare.com/accounts/ACCOUNT_ID`, vaikimisi auditooriumiga ja seosega `google.subject=assertion.sub`. Asenda `WORKER_ID` paigaldatud Workeri ID-ga ning piira pakkuja tingimusega `assertion.sub == 'worker:WORKER_ID' && assertion.execution == 'deployed'`. Anna ainult selle kogumi subjektile `worker:WORKER_ID` teenusekonto juures roll **Workload Identity User**.
+
+Täida `wrangler.example.toml` näite järgi testportaali seadistuses lugeja muutujad ja `oidc_tokens` seos. Workeri OIDC auditoorium algab `https://iam.googleapis.com/` ja Google STS-i pakkuja tunnus `//iam.googleapis.com/`. Worker vahetab pärast liikmesuse ja versiooni kontrolli oma OIDC tõendi Google STS-is ning küsib IAM-ilt kümneks minutiks teenusekonto `drive.readonly` loa. Pilves pole vaja teenusekonto võtmefaili ega kohalikku uuendusskripti.
+
+Katseks saada ühe kontoga uus versioon pilve. Ava see teise kontoga portaali kaudu ja kontrolli muudatust ning olekuriba teadet „Plaan avatud tiimi teenusekonto kaudu“. Korda vastassuunas uue versiooniga. Kummalgi avamisel ei peaks Drive’i faili valima.
+
 ## Tiimikataloog brauseris
 
 Veebivaade on Workeri avalehel. See kuvab sisseloginud korraldaja festivalid, plaanid, aktiivsete versioonide muutmisajad ja muutjad. Veebis kasutatakse Google’i identiteeti. Brauseris sisselogimine ei küsi Drive’i faililube.

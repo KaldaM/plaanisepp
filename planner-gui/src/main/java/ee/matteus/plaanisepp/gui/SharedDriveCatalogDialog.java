@@ -1,5 +1,6 @@
 package ee.matteus.plaanisepp.gui;
 
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
@@ -10,6 +11,7 @@ import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
@@ -17,6 +19,23 @@ import java.util.Optional;
 
 final class SharedDriveCatalogDialog {
     private SharedDriveCatalogDialog() {
+    }
+
+    static boolean retryOpen(Window owner, String planName, String reason) {
+        var alert = UiTheme.dialog(new Alert(Alert.AlertType.ERROR));
+        alert.initOwner(owner);
+        alert.setTitle("Tiimi pilveplaanid");
+        alert.setHeaderText("Plaani avamine ebaõnnestus");
+        var message = new Label("Plaan „" + planName + "“\n\n" + reason
+                + "\n\n„Proovi uuesti“ avab sama plaaniversiooni.");
+        message.setWrapText(true);
+        message.setMinHeight(Region.USE_PREF_SIZE);
+        alert.getDialogPane().setContent(message);
+        alert.getDialogPane().setPrefWidth(490);
+        alert.setResizable(true);
+        var retry = new ButtonType("Proovi uuesti", ButtonBar.ButtonData.OK_DONE);
+        alert.getButtonTypes().setAll(retry, ButtonType.CANCEL);
+        return alert.showAndWait().orElse(ButtonType.CANCEL) == retry;
     }
 
     static Optional<Choice> show(Window owner, SharedDriveCatalog.Listing listing, String currentFolder,

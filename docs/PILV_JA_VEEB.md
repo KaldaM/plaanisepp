@@ -115,6 +115,13 @@ Näidiseeldus: 100 plaani × 3 vaadet × 5 säilitatavat revisjoni × 5 MB = umb
 
 R2 aktiveerimise makseviisi nõue ja konto tegelikud limiidid kontrollitakse seadistamisel. Eelarveteavitus ei ole kululukk: lisa maksimaalne üleslaadimise suurus, ruumikvoot, päringupiirangud ja kasutusmõõdikud. Vanade avaldamiste koristus ei kustuta loataotluse kinnitatud revisjone ega konfliktikoopiaid. Drive’i täitumine/veebiteenuse limiit jätab kohaliku salvestuse tööle. OAuth verifitseerimine või turbeaudit võib olla suurim kõrvalkulu; seda ei peideta tasuta majutuse lubaduse taha.
 
+### Enne esimest pärisfestivali: andmemahu ja kulude ülevaatus
+
+- [ ] Mõõda vähemalt ühe 20 üritusega festivali põhjal D1 kataloogi, Drive’i plaanifailide ja R2 veebivaadete mahtu eraldi. Kohalikus katses lisasid 20 plaani, igaühel 20 Drive’i versiooni ja üks jagamislink, D1 andmebaasile 216 KiB. Failide sisu sellesse arvu ei kuulu.
+- [ ] Mõõda suurte aluskaartidega veebivaateid ning loe R2-s kokku ka eelmised versioonid, suletud linkide failid ja pooleli jäänud avaldamiste koopiad. Lingi sulgemine ei vabasta praegu ruumi.
+- [ ] Otsusta säilitamisaeg ja festivali mahupiir. Hinda viie viimase veebiversiooni alleshoidmist lingi kohta. Säilita kinnitatud loataotluste versioonid ja kontrolli enne kustutamist, et ükski aktiivne link koopiat ei kasuta.
+- [ ] Kontrolli konto tegelikku kuu kasutust, lugemis- ja kirjutamispäringuid ning botiliikluse mõju. Katseta, et piirang peatab uue avaldamise enne tasulise mahu täitumist ja senine link jääb avatuks.
+
 ## 9. Teostusjärjekord Solile ja Terrale
 
 Iga rida on eraldi piiritletud tööülesanne. Ära lase kogu tabelit korraga ühe suure muudatusena teostada. Sol lahendab kriitilised lepingud ja ülevaatuse; Terra rakendab kinnitatud etappe.

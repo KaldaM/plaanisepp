@@ -10,6 +10,17 @@ binding = "ASSETS"
 GOOGLE_CLIENT_ID = "YOUR_TEST_OAUTH_CLIENT_ID.apps.googleusercontent.com"
 # GOOGLE_WEB_CLIENT_ID = "YOUR_TEST_WEB_CLIENT_ID.apps.googleusercontent.com"
 
+# Optional keyless Drive reader for a deployed test Worker. Use the same
+# provider resource below with an https: prefix for the OIDC audience.
+# DRIVE_READER_FOLDER_ID = "YOUR_TEST_FOLDER_ID"
+# DRIVE_READER_ACCOUNT = "YOUR_VIEWER_SERVICE_ACCOUNT_EMAIL"
+# DRIVE_READER_PROVIDER = "//iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID"
+
+# [[oidc_tokens]]
+# binding = "DRIVE_READER_OIDC"
+# audience = "https://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID"
+# alg = "RS256"
+
 [[d1_databases]]
 binding = "CATALOG"
 database_name = "plaanisepp-catalog-test"
