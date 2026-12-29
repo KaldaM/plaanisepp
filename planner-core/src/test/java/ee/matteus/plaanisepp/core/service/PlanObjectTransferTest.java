@@ -5,6 +5,7 @@ import ee.matteus.plaanisepp.core.model.ConnectorType;
 import ee.matteus.plaanisepp.core.model.CustomObject;
 import ee.matteus.plaanisepp.core.model.DistributionPanel;
 import ee.matteus.plaanisepp.core.model.Equipment;
+import ee.matteus.plaanisepp.core.map.BaseMapBounds;
 import ee.matteus.plaanisepp.core.model.EventPlan;
 import ee.matteus.plaanisepp.core.model.FenceRow;
 import ee.matteus.plaanisepp.core.model.InventoryItem;
@@ -71,6 +72,42 @@ class PlanObjectTransferTest {
         assertNotEquals(tent.id(), copy.id());
         assertEquals(2, source.objects().size());
         assertTrue(tent.locked());
+    }
+
+    @Test
+    void keyboardPasteOnTheSameMapKeepsCoordinatesEvenWithAnotherViewAndScale() throws IOException {
+        var area = new BaseMapBounds(100, 200, 400, 500);
+        source.restoreDownloadedBaseMaps(new byte[]{1}, new byte[]{2}, area, false);
+        target.restoreDownloadedBaseMaps(new byte[]{3}, new byte[]{4}, area, true);
+        source.setPixelsPerMeter(10);
+        target.setPixelsPerMeter(20);
+        var tent = new Tent("tent", "Telk", new Position(100, 150));
+        var second = new Tent("other", "Telk 2", new Position(40, 190));
+        var bytes = transfer.copy(source, List.of(tent, second));
+        var pasted = transfer.pasteFromOtherWindow(bytes, target, () -> fail("Vaate keskpunkti pole vaja"), 0);
+        assertEquals(new Position(200, 300), pasted.getFirst().position());
+        assertEquals(new Position(80, 380), pasted.getLast().position());
+        assertEquals(new Position(232, 332),
+                transfer.pasteFromOtherWindow(bytes, target, () -> at, 1).getFirst().position());
+        var placed = transfer.paste(bytes, target, at, false);
+        assertEquals(new Position(at.x() + 120, at.y()), placed.getFirst().position());
+        assertEquals(new Position(at.x(), at.y() + 80), placed.getLast().position());
+        target.restoreDownloadedBaseMaps(new byte[]{1}, new byte[]{2}, new BaseMapBounds(900, 200, 1200, 500), false);
+        assertEquals(at, transfer.pasteFromOtherWindow(transfer.copy(source, List.of(tent)), target,
+                () -> at, 0).getFirst().position());
+    }
+
+    @Test
+    void packagedMapsMatchByContentAndUnrelatedMapsUseVisibleCenter() throws IOException {
+        var tent = new Tent("t", "Telk", new Position(10, 30));
+        var noMap = transfer.copy(source, List.of(tent));
+        assertEquals(at, transfer.pasteFromOtherWindow(noMap, target, () -> at, 0).getFirst().position());
+        source.setPackagedMapImage("assets/map.png", new byte[]{1, 2});
+        target.setPackagedMapImage("assets/map.png", new byte[]{1, 2});
+        var bytes = transfer.copy(source, List.of(tent));
+        assertEquals(tent.position(), transfer.pasteFromOtherWindow(bytes, target, () -> at, 0).getFirst().position());
+        target.setPackagedMapImage("assets/map.png", new byte[]{3, 4});
+        assertEquals(at, transfer.pasteFromOtherWindow(bytes, target, () -> at, 0).getFirst().position());
     }
 
     @Test

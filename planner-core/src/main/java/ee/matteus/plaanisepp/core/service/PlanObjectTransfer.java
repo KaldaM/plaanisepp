@@ -9,12 +9,17 @@ import ee.matteus.plaanisepp.core.model.TextObject;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /** A clipboard snapshot contains only selected objects and their fence joints, never the map or plan metadata. */
 public final class PlanObjectTransfer {
@@ -36,6 +41,7 @@ public final class PlanObjectTransfer {
         if (objects.isEmpty() || objects.size() > MAX_OBJECTS) throw invalid();
         var data = new Properties();
         data.setProperty("format", FORMAT);
+        data.setProperty("mapKey", mapKey(source));
         data.setProperty("pixelsPerMeter", Double.toString(source.pixelsPerMeter()));
         data.setProperty("objects.count", Integer.toString(objects.size()));
         int index = 0;
@@ -58,10 +64,50 @@ public final class PlanObjectTransfer {
 
     /** Decode and position the complete selection before changing the destination plan. */
     public List<PlannerObject> paste(byte[] bytes, EventPlan target, Position anchor, boolean samePlan) throws IOException {
+        return paste(readSelection(bytes), target, anchor, samePlan, 0);
+    }
+
+    /** Ctrl+V in a different window keeps the map position when the coordinate frames match. */
+    public List<PlannerObject> pasteFromOtherWindow(byte[] bytes, EventPlan target,
+                                                     Supplier<Position> visibleCenter, int pasteCount) throws IOException {
+        var data = readSelection(bytes);
+        String key = data.getProperty("mapKey", "");
+        boolean aligned = !key.isBlank() && key.equals(mapKey(target));
+        return paste(data, target, aligned ? null : visibleCenter.get(), false, pasteCount * 32.0);
+    }
+
+    private static String mapKey(EventPlan plan) throws IOException {
+        var bounds = plan.downloadedMapBounds();
+        if (bounds != null) {
+            // The regular map and orthophoto share the same ground coordinates.
+            return "bounds:" + bounds.minX() + "," + bounds.minY() + "," + bounds.maxX() + "," + bounds.maxY();
+        }
+        if (plan.mapImagePath().isBlank()) return "";
+        // Package entry names repeat across unrelated plans. Keep paths and image bytes off the clipboard.
+        try {
+            var digest = MessageDigest.getInstance("SHA-256");
+            if (plan.hasPackagedMapImage()) {
+                digest.update(plan.packagedMapImage());
+            } else {
+                if (plan.mapImagePath().startsWith("package:/")) return "";
+                digest.update(plan.mapImagePath().getBytes(StandardCharsets.UTF_8));
+            }
+            return (plan.hasPackagedMapImage() ? "image:" : "path:") + HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException failure) {
+            throw new IOException("Kaardi tunnust ei saanud arvutada.", failure);
+        }
+    }
+
+    private Properties readSelection(byte[] bytes) throws IOException {
         if (bytes.length > MAX_BYTES) throw invalid();
         var data = new Properties();
         data.load(new ByteArrayInputStream(bytes));
         if (!FORMAT.equals(data.getProperty("format"))) throw invalid();
+        return data;
+    }
+
+    private List<PlannerObject> paste(Properties data, EventPlan target, Position anchor, boolean samePlan,
+                                      double shift) throws IOException {
         int count = Integer.parseInt(data.getProperty("objects.count", "0"));
         if (count < 1 || count > MAX_OBJECTS) throw invalid();
         var ids = new HashMap<String, String>();
@@ -125,9 +171,15 @@ public final class PlanObjectTransfer {
             selection.addObject(object);
         }
         double factor = target.pixelsPerMeter() / number(data, "pixelsPerMeter");
-        double minX = selection.objects().stream().mapToDouble(o -> o.position().x()).min().orElseThrow();
-        double minY = selection.objects().stream().mapToDouble(o -> o.position().y()).min().orElseThrow();
-        selection.transformPixelGeometry(factor, anchor.x() - minX * factor, anchor.y() - minY * factor);
+        double offsetX = shift;
+        double offsetY = shift;
+        if (anchor != null) {
+            double minX = selection.objects().stream().mapToDouble(o -> o.position().x()).min().orElseThrow();
+            double minY = selection.objects().stream().mapToDouble(o -> o.position().y()).min().orElseThrow();
+            offsetX += anchor.x() - minX * factor;
+            offsetY += anchor.y() - minY * factor;
+        }
+        selection.transformPixelGeometry(factor, offsetX, offsetY);
         selection.fenceJoints().forEach(target::addFenceJoint);
         selection.objects().forEach(target::addObject);
         return selection.objects();

@@ -55,14 +55,17 @@ final class PlanObjectClipboard {
         buffer.duplicate().get(bytes);
         boolean local = Arrays.equals(localCopy, bytes);
         if (!Arrays.equals(lastPasted, bytes)) pasteCount = 0;
-        if (at == null) {
-            // Different plans may cover entirely different map areas.
-            Position start = local ? localOrigin : visibleCenter.get();
-            double shift = 32.0 * (local ? pasteCount + 1 : pasteCount);
-            at = new Position(start.x() + shift, start.y() + shift);
+        List<PlannerObject> result;
+        if (at != null) {
+            result = transfer.paste(bytes, plan, at, local);
+        } else if (local) {
+            double shift = 32.0 * (pasteCount + 1);
+            result = transfer.paste(bytes, plan, new Position(localOrigin.x() + shift, localOrigin.y() + shift), true);
+            pasteCount++;
+        } else {
+            result = transfer.pasteFromOtherWindow(bytes, plan, visibleCenter, pasteCount);
             pasteCount++;
         }
-        var result = transfer.paste(bytes, plan, at, local);
         lastPasted = bytes;
         return result;
     }

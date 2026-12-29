@@ -71,9 +71,17 @@ Festivali inventari tippvajaduse ja esemete ürituste vahel ümberpaigutamise ar
 
 ### Objektide kopeerimine Plaanisepa akende vahel
 
-Vali **Fail → Uus aken** ning ava teises aknas sihtplaan. Vali lähteplaanis üks või mitu objekti ja vajuta `Ctrl+C`. Teises aknas kleebib `Ctrl+V` valiku nähtava kaardi keskkohta. Täpse asukoha saad valida kaardil paremklõpsuga **Kleebi**. `Ctrl+Z` võtab terve kleepimise ühe sammuga tagasi.
+Vali **Fail → Uus aken** ning ava teises aknas sihtplaan. Vali lähteplaanis üks või mitu objekti ja vajuta `Ctrl+C`. Sama kaardiala või sama pakitud kaardipildiga teises aknas säilitab esimene `Ctrl+V` objektide algse asukoha. Teise kaardiala puhul kleebitakse valik nähtava ala keskele. Järgmised kleepimised nihutavad valikut. Asukoha saad alati ise valida kaardil paremklõpsuga **Kleebi**. `Ctrl+Z` võtab terve kleepimise ühe sammuga tagasi.
 
 Teises plaanis vaba nimi säilib. Korduva nime korral lisandub „koopia”, seejärel „koopia 2” jne. Üle toodud objektidel säilivad mõõdud, värvid, inventar ja omavaheline paigutus sihtplaani mõõtkavas. Ühendatud aiad tulevad kaasa tervikuna. Kaablid jäävad lähteplaani. Tekstid jäävad teiste akende vahel seotuks ainult siis, kui lähteobjekt on samuti valikus. Samas plaanis jäävad alles koopia nime järelliide ja nihkega kleepimine.
+
+**Kasutajakatse:** Konflikti lahendamisel avanes teine haru eraldi aknas ning objekt kleepus esimeses aknas täpselt algsesse kohta.
+
+### Edaspidi kaaluda: konfliktiharude erinevused kaardil
+
+Praegu loetleb võrdlus kummaski harus ainult sellele harule omased objektid. Võrdle ka mõlemas harus sama ID-ga objektide omadusi, isegi kui nimi ja asukoht kattuvad. Näiteks kui telgis vahetati seade ja muutus vooluvajadus, võiks loendis olla „Toidutelk · vooluvajadus · haru A 1200 W · haru B 1800 W”. Näita ka seda, millise seadme andmed erinevad.
+
+Tõsta erinevused mõlemal kaardil esile ning lase loendist valitud objekti juurde liikuda. Erista tekstiga „ainult harus A”, „ainult harus B” ja „omadused erinevad”. Kahe haru põhjal saab näidata kummagi väärtust. Lisamise ja kustutamise eristamiseks on vaja ühist alusversiooni.
 
 ### Järgmine konkreetne töö
 
