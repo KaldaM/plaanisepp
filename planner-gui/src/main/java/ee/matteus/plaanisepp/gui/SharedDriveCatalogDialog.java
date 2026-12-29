@@ -46,7 +46,7 @@ final class SharedDriveCatalogDialog {
         var open = new ButtonType("Ava plaan", ButtonBar.ButtonData.OK_DONE);
         var register = new ButtonType("Lisa avatud plaan", ButtonBar.ButtonData.OTHER);
         var history = new ButtonType("Versiooniajalugu", ButtonBar.ButtonData.OTHER);
-        var resolve = new ButtonType("Jäta haru aktiivseks", ButtonBar.ButtonData.OTHER);
+        var resolve = new ButtonType("Jäta haru aktiivseks…", ButtonBar.ButtonData.OTHER);
         dialog.getDialogPane().getButtonTypes().setAll(open, history, register, ButtonType.CANCEL);
         if (listing.festivals().stream().anyMatch(festival ->
                 festival.editor() && festival.plans().stream().anyMatch(SharedDriveCatalog.PlanRef::conflict))) {
@@ -74,7 +74,7 @@ final class SharedDriveCatalogDialog {
         tree.setPrefSize(560, 310);
         var help = new Label();
         help.setWrapText(true);
-        var compare = new Button("Võrdle versioone…");
+        var compare = new Button("Võrdle versioone");
         compare.managedProperty().bind(compare.visibleProperty());
         compare.setMinWidth(Button.USE_PREF_SIZE);
         compare.setOnAction(event -> {

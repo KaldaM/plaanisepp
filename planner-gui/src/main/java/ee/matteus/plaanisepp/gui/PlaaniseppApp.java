@@ -1097,7 +1097,7 @@ public class PlaaniseppApp extends Application {
     }
 
     private MenuBar createMenuBar() {
-        MenuItem newPlanItem = new MenuItem("Uus plaan");
+        MenuItem newPlanItem = new MenuItem("Uus plaan…");
         newPlanItem.setAccelerator(new KeyCodeCombination(KeyCode.N, KeyCombination.CONTROL_DOWN));
         newPlanItem.setOnAction(event -> newPlan());
 
@@ -1124,13 +1124,13 @@ public class PlaaniseppApp extends Application {
         MenuItem openDrivePlanItem = new MenuItem("Ava Google Drive’ist…");
         openDrivePlanItem.setOnAction(event -> openDrivePlan());
 
-        MenuItem sharedPlansItem = new MenuItem("Tiimi pilveplaanid…");
+        MenuItem sharedPlansItem = new MenuItem("Tiimi pilveplaanid");
         sharedPlansItem.setOnAction(event -> showSharedDriveCatalog());
 
-        MenuItem drivePlansItem = new MenuItem("Drive’i töökoopiad…");
+        MenuItem drivePlansItem = new MenuItem("Drive’i töökoopiad");
         drivePlansItem.setOnAction(event -> showDrivePlans());
 
-        MenuItem recentPlansItem = new MenuItem("Hiljutised plaanid…");
+        MenuItem recentPlansItem = new MenuItem("Hiljutised plaanid");
         recentPlansItem.setOnAction(event -> showStartupPlanDialog());
 
         MenuItem savePlanItem = new MenuItem("Salvesta");
@@ -1159,11 +1159,11 @@ public class PlaaniseppApp extends Application {
         exportWebItem.setOnAction(event -> exportWebView());
         MenuItem publishWebItem = new MenuItem("Avalda veebivaade…");
         publishWebItem.setOnAction(event -> webPublications(false));
-        MenuItem publicationsItem = new MenuItem("Avaldatud veebivaated…");
+        MenuItem publicationsItem = new MenuItem("Avaldatud veebivaated");
         publicationsItem.setOnAction(event -> webPublications(true));
         exportMenu.getItems().addAll(exportTextItem, exportImageItem, exportPdfItem);
 
-        MenuItem planSettingsItem = new MenuItem("Plaani andmed…");
+        MenuItem planSettingsItem = new MenuItem("Plaani andmed");
         planSettingsItem.setAccelerator(new KeyCodeCombination(
                 KeyCode.P,
                 KeyCombination.CONTROL_DOWN,
@@ -1174,6 +1174,11 @@ public class PlaaniseppApp extends Application {
         importTartuCabinetsMenuItem.setOnAction(event -> importTartuPowerCabinets());
 
         Menu fileMenu = new Menu("Fail");
+        fileMenu.setOnShowing(event -> {
+            File file = planFileSession.currentFile();
+            boolean linked = isDriveWorkingCopyPath(file) && findCatalogRegistrationSource(file.toPath()) != null;
+            uploadDrivePlanItem.setText(linked ? "Saada pilve" : "Saada pilve…");
+        });
         fileMenu.getItems().addAll(
                 newPlanItem,
                 newWindowItem,
@@ -2618,7 +2623,7 @@ public class PlaaniseppApp extends Application {
         }
         if (powerSourceAttachmentsButton != null) {
             powerSourceAttachmentsButton.setDisable(false);
-            powerSourceAttachmentsButton.setText("Vaata lisafaile…");
+            powerSourceAttachmentsButton.setText("Vaata lisafaile");
         }
     }
 
@@ -5029,7 +5034,7 @@ public class PlaaniseppApp extends Application {
         GridPane powerSourceForm = detailGrid();
         powerSourceForm.addRow(0, new Label("Värv"), powerSourceColorPicker);
         powerSourceForm.addRow(1, new Label("Suurus"), pixelControl(powerSourceSizeSlider));
-        powerSourceAttachmentsButton = new Button("Vaata lisafaile…");
+        powerSourceAttachmentsButton = new Button("Vaata lisafaile");
         powerSourceAttachmentsButton.setOnAction(event -> {
             if (selectedObject instanceof PowerSource source) {
                 showTartuCabinetAttachments(source);
@@ -9878,7 +9883,7 @@ public class PlaaniseppApp extends Application {
             items.add(powerOutletsAsTextMenuItem(object));
         }
         if (object instanceof PowerSource source && tartuCabinetSourceId(source).isPresent()) {
-            MenuItem attachmentsItem = new MenuItem("Tartu GIS-i lisafailid…");
+            MenuItem attachmentsItem = new MenuItem("Tartu GIS-i lisafailid");
             attachmentsItem.setOnAction(event -> showTartuCabinetAttachments(source));
             items.add(attachmentsItem);
         }
@@ -15157,11 +15162,11 @@ public class PlaaniseppApp extends Application {
         }
         MenuItem signIn = new MenuItem(account == null ? "Logi Google’iga sisse…" : "Vaheta Google’i kontot…");
         signIn.setOnAction(event -> chooseGoogleAccount());
-        MenuItem team = new MenuItem("Tiimi pilveplaanid…");
+        MenuItem team = new MenuItem("Tiimi pilveplaanid");
         team.setOnAction(event -> showSharedDriveCatalog());
         MenuItem open = new MenuItem("Ava Google Drive’ist…");
         open.setOnAction(event -> openDrivePlan());
-        MenuItem copies = new MenuItem("Drive’i töökoopiad…");
+        MenuItem copies = new MenuItem("Drive’i töökoopiad");
         copies.setOnAction(event -> showDrivePlans());
         Menu settings = new Menu("Ühenduse seaded");
         MenuItem address = new MenuItem("Tiimi kataloogi aadress…");

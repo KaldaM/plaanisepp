@@ -29,7 +29,7 @@ final class DriveConflictMonitor {
                          Runnable showCatalog) {
         this.token = token;
         var compareButton = new Button("Võrdle versioone…");
-        var catalogButton = new Button("Ava tiimi plaanid…");
+        var catalogButton = new Button("Ava tiimi plaanid");
         catalogButton.setOnAction(event -> showCatalog.run());
         message.setWrapText(true);
         bar = new HBox(10, message, compareButton, catalogButton);

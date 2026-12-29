@@ -89,7 +89,7 @@ final class StartupPlanDialog {
             }
         });
 
-        Button festivalSummaryButton = new Button("Festivali kokkuvõte…");
+        Button festivalSummaryButton = new Button("Festivali kokkuvõte");
         festivalSummaryButton.setDisable(true);
         festivalSummaryButton.setOnAction(event -> selectedFestival(
                 recentFileTree.getSelectionModel().getSelectedItem()
@@ -110,7 +110,7 @@ final class StartupPlanDialog {
                         recentFileTree,
                         new HBox(8, festivalSummaryButton, gettingStartedButton)
                 );
-        Button team = new Button("Tiimi pilveplaanid…");
+        Button team = new Button("Tiimi pilveplaanid");
         team.setOnAction(event -> dialog.setResult(new Choice(Action.OPEN_TEAM, null)));
         Button drive = new Button("Ava Google Drive’ist…");
         drive.setOnAction(event -> dialog.setResult(new Choice(Action.OPEN_DRIVE, null)));
@@ -131,7 +131,7 @@ final class StartupPlanDialog {
         content.setPadding(new Insets(4));
         dialog.getDialogPane().setContent(content);
 
-        ButtonType newPlanButton = new ButtonType("Uus plaan", ButtonBar.ButtonData.LEFT);
+        ButtonType newPlanButton = new ButtonType("Uus plaan…", ButtonBar.ButtonData.LEFT);
         ButtonType openOtherButton = new ButtonType("Ava muu fail…", ButtonBar.ButtonData.OTHER);
         ButtonType openRecentButton = new ButtonType("Ava valitud", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(
