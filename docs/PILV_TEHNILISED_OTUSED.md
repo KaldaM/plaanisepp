@@ -293,3 +293,9 @@ Tunnises katses uuendas skript lugemisluba tavapärase 55 minuti järel ja Wrang
 Kaks Plaanisepa akent avasid eri Google’i kontodega „Pilvekatse4” sama versiooni eraldi töökoopiatesse. Ühes lisati „Katse A” ja teises „Katse B”. Mõlema saatmise järel näitas olekuriba edukat salvestust. Kataloogis jäid aktiivseks kaks eri kontrollsummaga haru, millel oli sama alusversioon. Mõlema kohaliku faili SHA-256 vastas vastava haru kataloogikirjele ning kummaski failis oli oma katsetelk.
 
 Kataloog registreeris versioonid ligikaudu kolme sekundi vahega. Katse kinnitas mõlema muudatuse säilimist eraldi harudes. Drive’i üleslaadimiste ajaline kattumine jäi kontrollimata.
+
+## 17. Kahe kontoga avamine Cloudflare’i testportaalis
+
+Testportaali Worker kasutab Google Workload Identity Federationi kaudu testkausta vaatajaõigusega teenusekontot. Mõlemad korraldajad salvestasid „Pilvekatse3” uue versiooni oma kontoga ja avasid teise konto saadetud versiooni ilma Drive’i faili valimata. Mõlemal korral kinnitas olekuriba teenusekonto kasutamist.
+
+Pärast katset oli D1 kataloogis üks aktiivne versioon. Teenusekontoga Drive’ist alla laaditud faili SHA-256 kattus kataloogikirjega ning failis olid alles „Teenusekonto katse A” ja „Teenusekonto katse B”.
