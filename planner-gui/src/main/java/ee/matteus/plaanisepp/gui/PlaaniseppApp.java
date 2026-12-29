@@ -566,11 +566,7 @@ public class PlaaniseppApp extends Application {
     private String pendingFenceTemplateRowId;
     private boolean pendingAreaObjectPlacement;
     private MarkerType pendingPlacementMarkerType;
-    private PlannerObject copiedObject;
-    private FenceNetworkClipboard copiedFenceNetwork;
-    private List<MultiObjectClipboardEntry> copiedObjects = List.of();
-    private Position copiedObjectsOrigin;
-    private int keyboardPasteCount;
+    private final PlanObjectClipboard objectClipboard = new PlanObjectClipboard();
     private boolean updatingOpacityControls;
     private boolean opacityDragChanged;
     private boolean updatingDetailControls;
@@ -826,8 +822,8 @@ public class PlaaniseppApp extends Application {
                 && event.isControlDown()
                 && !event.isAltDown()
                 && !event.isShiftDown()
-                && hasCopiedObjects()) {
-            pasteCopiedObjectWithOffset();
+                && objectClipboard.hasObjects()) {
+            pasteCopiedObject(null);
             event.consume();
             return;
         }
@@ -1196,7 +1192,7 @@ public class PlaaniseppApp extends Application {
         MenuItem copyObjectItem = new MenuItem("Kopeeri objekt (Ctrl+C)");
         copyObjectItem.setOnAction(event -> copySelectedObject());
         MenuItem pasteObjectItem = new MenuItem("Kleebi objekt (Ctrl+V)");
-        pasteObjectItem.setOnAction(event -> pasteCopiedObjectWithOffset());
+        pasteObjectItem.setOnAction(event -> pasteCopiedObject(null));
         MenuItem lockObjectItem = new MenuItem();
         lockObjectItem.setOnAction(event -> toggleSelectedItemsLocked());
         MenuItem visibilityItem = new MenuItem();
@@ -1223,7 +1219,7 @@ public class PlaaniseppApp extends Application {
             boolean selectableItemSelected = objectSelected || !selectedCableConnectionIds.isEmpty();
             editObjectItem.setDisable(!objectSelected);
             copyObjectItem.setDisable(!objectSelected);
-            pasteObjectItem.setDisable(!hasCopiedObjects() || mapLayoutLocked);
+            pasteObjectItem.setDisable(!objectClipboard.hasObjects() || mapLayoutLocked);
             lockObjectItem.setDisable(!selectableItemSelected);
             visibilityItem.setDisable(!selectableItemSelected);
             deleteObjectItem.setDisable(!objectSelected || mapLayoutLocked
@@ -5638,7 +5634,7 @@ public class PlaaniseppApp extends Application {
             addMenu.getItems().add(addItem);
         }
         MenuItem pasteItem = new MenuItem("Kleebi");
-        pasteItem.setDisable(!hasCopiedObjects() || mapLayoutLocked);
+        pasteItem.setDisable(!objectClipboard.hasObjects() || mapLayoutLocked);
         pasteItem.setOnAction(event -> pasteCopiedObject(position));
         showContextMenu(UiTheme.contextMenu(new ContextMenu(addMenu, pasteItem)), mapPane, screenX, screenY);
     }
@@ -6532,6 +6528,7 @@ public class PlaaniseppApp extends Application {
     }
 
     private void resetPlanHistory() {
+        objectClipboard.resetForNewPlan();
         planDocumentState.resetSaveInfo();
         PlanSnapshot snapshot = planSnapshotService.create(plan);
         planHistory.reset(snapshot);
@@ -11621,205 +11618,30 @@ public class PlaaniseppApp extends Application {
     }
 
     private void copySelectedObject() {
-        if (selectedObject == null) {
-            return;
+        if (selectedObject == null) return;
+        var objects = selectedLogicalObjects();
+        try {
+            objectClipboard.copy(plan, objects.size() == 1 ? List.of(selectedObject) : objects);
+        } catch (IOException | IllegalStateException failure) {
+            showError("Kopeerimine ebaõnnestus", failure.getMessage());
         }
-        List<PlannerObject> logicalSelection = selectedLogicalObjects();
-        if (logicalSelection.size() == 1) {
-            copyObject(selectedObject);
-            return;
-        }
-        double originX = logicalSelection.stream().mapToDouble(object -> object.position().x()).min().orElse(0);
-        double originY = logicalSelection.stream().mapToDouble(object -> object.position().y()).min().orElse(0);
-        copiedObjectsOrigin = new Position(originX, originY);
-        copiedObjects = logicalSelection.stream()
-                .map(object -> new MultiObjectClipboardEntry(
-                        copyObjectAt(object, object.position(), object.name()),
-                        new Position(object.position().x() - originX, object.position().y() - originY),
-                        object instanceof FenceRow fenceRow ? createFenceNetworkClipboard(fenceRow) : null
-                ))
-                .filter(entry -> entry.template() != null)
-                .toList();
-        copiedObject = null;
-        copiedFenceNetwork = null;
-        keyboardPasteCount = 0;
-    }
-
-    private void copyObject(PlannerObject object) {
-        copiedObject = copyObjectAt(object, object.position(), object.name());
-        copiedFenceNetwork = object instanceof FenceRow fenceRow
-                ? createFenceNetworkClipboard(fenceRow)
-                : null;
-        copiedObjects = List.of();
-        copiedObjectsOrigin = null;
-        keyboardPasteCount = 0;
-    }
-
-    private boolean hasCopiedObjects() {
-        return copiedObject != null || !copiedObjects.isEmpty();
-    }
-
-    private FenceNetworkClipboard createFenceNetworkClipboard(FenceRow selectedRow) {
-        Position origin = selectedRow.position();
-        List<FenceRow> rows = plan.fenceNetworkRows(selectedRow.id());
-        Map<String, Position> relativeJoints = new HashMap<>();
-        rows.stream()
-                .flatMap(row -> java.util.stream.Stream.of(row.startJointId(), row.endJointId()))
-                .distinct()
-                .forEach(jointId -> plan.findFenceJoint(jointId).ifPresent(joint ->
-                        relativeJoints.put(jointId, new Position(
-                                joint.position().x() - origin.x(),
-                                joint.position().y() - origin.y()
-                        ))));
-        List<FenceRowClipboard> copiedRows = rows.stream()
-                .map(row -> new FenceRowClipboard(
-                        row.name(),
-                        row.groupName(),
-                        row.notes(),
-                        row.showMapLabel(),
-                        row.segmentCount(),
-                        row.segmentLengthMeters(),
-                        row.colorHex(),
-                        row.widthPixels(),
-                        row.opacity(),
-                        row.gardenStoneAdjustment(),
-                        row.highFence(),
-                        row.showInventoryLabel(),
-                        row.customInventoryLabelPosition() ? row.inventoryLabelOffset() : null,
-                        row.startJointId(),
-                        row.endJointId()
-                ))
-                .toList();
-        return new FenceNetworkClipboard(relativeJoints, copiedRows);
-    }
-
-    private void pasteCopiedObjectWithOffset() {
-        if (!hasCopiedObjects()) {
-            return;
-        }
-        keyboardPasteCount++;
-        if (!copiedObjects.isEmpty()) {
-            pasteCopiedObjectGroup(new Position(
-                    copiedObjectsOrigin.x() + 32.0 * keyboardPasteCount,
-                    copiedObjectsOrigin.y() + 32.0 * keyboardPasteCount
-            ));
-            return;
-        }
-        pasteCopiedObject(new Position(
-                copiedObject.position().x() + 32.0 * keyboardPasteCount,
-                copiedObject.position().y() + 32.0 * keyboardPasteCount
-        ));
     }
 
     private void pasteCopiedObject(Position position) {
-        if (!hasCopiedObjects()) {
-            return;
-        }
         if (mapLayoutLocked) {
             showMapLayoutLockedMessage();
             return;
         }
-        if (!copiedObjects.isEmpty()) {
-            pasteCopiedObjectGroup(position);
+        List<PlannerObject> pastedObjects;
+        try {
+            pastedObjects = objectClipboard.paste(plan, position, this::visibleMapCenter);
+        } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
+            showError("Kleepimine ebaõnnestus", "Lõikelaua sisu ei saa avada. Kopeeri objektid Plaanisepas uuesti.");
             return;
         }
-        if (copiedFenceNetwork != null) {
-            pasteCopiedFenceNetwork(position);
-            return;
-        }
-
-        PlannerObject copy = copyObjectAt(copiedObject, position, duplicateName(copiedObject));
-        if (copy == null) {
-            return;
-        }
-
-        plan.addObject(copy);
-        refreshGroupFilters();
-        selectObject(copy);
-        refreshSummary();
-        markDirty();
-    }
-
-    private void pasteCopiedFenceNetwork(Position position) {
-        List<FenceRow> pastedRows = pasteFenceNetworkAt(copiedFenceNetwork, copiedObject.name(), position);
-        FenceRow firstRow = pastedRows.getFirst();
-        refreshGroupFilters();
-        selectObject(firstRow);
-        refreshSummary();
-        markDirty();
-    }
-
-    private List<FenceRow> pasteFenceNetworkAt(
-            FenceNetworkClipboard clipboard,
-            String sourceName,
-            Position position
-    ) {
-        Map<String, String> pastedJointIds = new HashMap<>();
-        clipboard.relativeJoints().forEach((sourceJointId, relativePosition) ->
-                pastedJointIds.put(sourceJointId, plan.createFenceJoint(new Position(
-                        position.x() + relativePosition.x(),
-                        position.y() + relativePosition.y()
-                ))));
-        List<FenceRow> pastedRows = new ArrayList<>();
-        String pastedName = sourceName.isBlank() ? "Koopia" : sourceName + " koopia";
-        for (FenceRowClipboard copiedRow : clipboard.rows()) {
-            Position startPosition = plan.findFenceJoint(pastedJointIds.get(copiedRow.startJointId()))
-                    .orElseThrow()
-                    .position();
-            FenceRow pastedRow = new FenceRow(planFactory.newId(), pastedName, startPosition);
-            pastedRow.setGroupName(copiedRow.groupName());
-            pastedRow.setNotes(copiedRow.notes());
-            pastedRow.setShowMapLabel(copiedRow.showMapLabel());
-            pastedRow.setSegmentCount(copiedRow.segmentCount());
-            pastedRow.setSegmentLengthMeters(copiedRow.segmentLengthMeters());
-            pastedRow.setColorHex(copiedRow.colorHex());
-            pastedRow.setWidthPixels(copiedRow.widthPixels());
-            pastedRow.setOpacity(copiedRow.opacity());
-            pastedRow.setGardenStoneAdjustment(copiedRow.gardenStoneAdjustment());
-            pastedRow.setHighFence(copiedRow.highFence());
-            pastedRow.setShowInventoryLabel(copiedRow.showInventoryLabel());
-            if (copiedRow.inventoryLabelOffset() != null) {
-                pastedRow.setInventoryLabelOffset(copiedRow.inventoryLabelOffset());
-            }
-            plan.addObject(pastedRow);
-            pastedRow.setJointIds(
-                    pastedJointIds.get(copiedRow.startJointId()),
-                    pastedJointIds.get(copiedRow.endJointId())
-            );
-            pastedRows.add(pastedRow);
-        }
-        FenceRow firstRow = pastedRows.getFirst();
-        plan.setFenceRowJoints(firstRow, firstRow.startJointId(), firstRow.endJointId());
-        return pastedRows;
-    }
-
-    private void pasteCopiedObjectGroup(Position origin) {
-        if (mapLayoutLocked || copiedObjects.isEmpty()) {
-            return;
-        }
-        List<PlannerObject> pastedObjects = new ArrayList<>();
-        for (MultiObjectClipboardEntry entry : copiedObjects) {
-            Position target = new Position(
-                    origin.x() + entry.relativePosition().x(),
-                    origin.y() + entry.relativePosition().y()
-            );
-            if (entry.fenceNetwork() != null) {
-                pastedObjects.addAll(pasteFenceNetworkAt(
-                        entry.fenceNetwork(), entry.template().name(), target
-                ));
-            } else {
-                PlannerObject copy = copyObjectAt(
-                        entry.template(), target, duplicateName(entry.template())
-                );
-                if (copy != null) {
-                    plan.addObject(copy);
-                    pastedObjects.add(copy);
-                }
-            }
-        }
-        if (pastedObjects.isEmpty()) {
-            return;
-        }
+        selectedCableConnectionId = null;
+        selectedCableConnectionIds.clear();
+        selectedMeasurementPaths.clear();
         selectedObject = pastedObjects.getFirst();
         selectedObjectIds.clear();
         pastedObjects.forEach(object -> selectedObjectIds.add(object.id()));
@@ -11829,139 +11651,6 @@ public class PlaaniseppApp extends Application {
         refreshSummary();
         refreshDetails();
         markDirty();
-    }
-
-    private PlannerObject copyObjectAt(PlannerObject original, Position copyPosition, String copyName) {
-        PlannerObject copy;
-        if (original instanceof Tent tent) {
-            Tent tentCopy = new Tent(planFactory.newId(), copyName, copyPosition);
-            tentCopy.setSizeMeters(tent.widthMeters(), tent.heightMeters());
-            tentCopy.setRotationDegrees(tent.rotationDegrees());
-            tentCopy.setColorHex(tent.colorHex());
-            tentCopy.setOpacity(tent.opacity());
-            tentCopy.setPreset(tent.preset());
-            copy = tentCopy;
-        } else if (original instanceof PowerSource source) {
-            PowerSource sourceCopy = original instanceof DistributionPanel
-                    ? new DistributionPanel(planFactory.newId(), copyName, copyPosition)
-                    : new PowerSource(planFactory.newId(), copyName, copyPosition);
-            sourceCopy.setColorHex(source.colorHex());
-            sourceCopy.setSizePixels(source.sizePixels());
-            for (PowerOutlet outlet : source.outlets()) {
-                sourceCopy.addOutlet(new PowerOutlet(
-                        planFactory.newId(),
-                        outlet.name(),
-                        outlet.type(),
-                        outlet.capacityWatts()
-                ));
-            }
-            copy = sourceCopy;
-        } else if (original instanceof CustomObject customObject) {
-            CustomObject objectCopy = new CustomObject(planFactory.newId(), copyName, copyPosition);
-            objectCopy.setShape(customObject.shape());
-            objectCopy.setColorHex(customObject.colorHex());
-            objectCopy.setOpacity(customObject.opacity());
-            objectCopy.setSizeMeters(customObject.widthMeters(), customObject.heightMeters());
-            objectCopy.setRotationDegrees(customObject.rotationDegrees());
-            copy = objectCopy;
-        } else if (original instanceof TextObject textObject) {
-            TextObject textCopy = new TextObject(planFactory.newId(), copyName, copyPosition);
-            textCopy.setColorHex(textObject.colorHex());
-            textCopy.setFontSize(textObject.fontSize());
-            textCopy.setTextOpacity(textObject.textOpacity());
-            textCopy.setSourceObjectId(textObject.sourceObjectId());
-            textCopy.setSyncSourceNotes(textObject.syncSourceNotes());
-            textCopy.setShowReferenceLine(textObject.showReferenceLine());
-            textCopy.setSourceType(textObject.sourceType());
-            textCopy.setReferenceLineSourceOffset(textObject.referenceLineSourceOffset());
-            copy = textCopy;
-        } else if (original instanceof MarkerObject markerObject) {
-            MarkerObject markerCopy = new MarkerObject(planFactory.newId(), copyName, copyPosition);
-            markerCopy.setMarkerType(markerObject.markerType());
-            markerCopy.setColorHex(markerObject.colorHex());
-            copy = markerCopy;
-        } else if (original instanceof AreaObject areaObject) {
-            AreaObject areaCopy = new AreaObject(planFactory.newId(), copyName, copyPosition);
-            areaCopy.setColorHex(areaObject.colorHex());
-            areaCopy.setOpacity(areaObject.opacity());
-            areaCopy.setPoints(offsetPoints(areaObject.points(), copyPosition.x() - areaObject.position().x(), copyPosition.y() - areaObject.position().y()));
-            copy = areaCopy;
-        } else if (original instanceof FenceRow fenceRow) {
-            FenceRow fenceCopy = new FenceRow(planFactory.newId(), copyName, copyPosition);
-            fenceCopy.setSegmentCount(fenceRow.segmentCount());
-            fenceCopy.setSegmentLengthMeters(fenceRow.segmentLengthMeters());
-            fenceCopy.setRotationDegrees(fenceRow.rotationDegrees());
-            fenceCopy.setColorHex(fenceRow.colorHex());
-            fenceCopy.setWidthPixels(fenceRow.widthPixels());
-            fenceCopy.setHighFence(fenceRow.highFence());
-            fenceCopy.setShowInventoryLabel(fenceRow.showInventoryLabel());
-            if (fenceRow.customInventoryLabelPosition()) {
-                fenceCopy.setInventoryLabelOffset(fenceRow.inventoryLabelOffset());
-            }
-            copy = fenceCopy;
-        } else if (original instanceof LineObject lineObject) {
-            LineObject lineCopy = new LineObject(planFactory.newId(), copyName, copyPosition);
-            lineCopy.setColorHex(lineObject.colorHex());
-            lineCopy.setWidthPixels(lineObject.widthPixels());
-            lineCopy.setPoints(offsetPoints(lineObject.points(), copyPosition.x() - lineObject.position().x(), copyPosition.y() - lineObject.position().y()));
-            copy = lineCopy;
-        } else {
-            return null;
-        }
-
-        copyCommonDetails(original, copy);
-        copyEquipment(original, copy);
-        copyInventory(original, copy);
-        return copy;
-    }
-
-    private void copyInventory(PlannerObject original, PlannerObject copy) {
-        if (!(original instanceof InventoryContainer originalContainer)
-                || !(copy instanceof InventoryContainer copyContainer)) {
-            return;
-        }
-        originalContainer.inventoryItems().forEach(item -> copyContainer.addInventoryItem(
-                new InventoryItem(item.name(), item.quantity(), item.notes())
-        ));
-    }
-
-    private void copyEquipment(PlannerObject original, PlannerObject copy) {
-        if (!(original instanceof EquipmentContainer originalContainer)
-                || !(copy instanceof EquipmentContainer copyContainer)) {
-            return;
-        }
-        for (Equipment item : originalContainer.equipment()) {
-            copyContainer.addEquipment(new Equipment(item.name(), item.requiredWatts()));
-        }
-    }
-
-    private void copyCommonDetails(PlannerObject original, PlannerObject copy) {
-        copy.setGroupName(original.groupName());
-        copy.setNotes(original.notes());
-        copy.setShowMapLabel(original.showMapLabel());
-        copy.setOpacity(original.opacity());
-        copy.setRotationDegrees(original.rotationDegrees());
-        copy.setLocked(false);
-        if (original instanceof TextObject originalText && copy instanceof TextObject copiedText) {
-            copiedText.setTextOpacity(originalText.textOpacity());
-        }
-        if (original.customMapLabelPosition()) {
-            copy.setMapLabelOffset(original.mapLabelOffset());
-        }
-    }
-
-    private List<Position> offsetPoints(List<Position> points, double deltaX, double deltaY) {
-        return points.stream()
-                .map(point -> new Position(point.x() + deltaX, point.y() + deltaY))
-                .toList();
-    }
-
-    private String duplicateName(PlannerObject object) {
-        String name = object.name() == null ? "" : object.name().trim();
-        if (name.isBlank()) {
-            return "Koopia";
-        }
-        return name + " koopia";
     }
 
     private void deleteSelectedObject() {
@@ -16204,19 +15893,6 @@ public class PlaaniseppApp extends Application {
         launch(args);
     }
 
-    private record FenceNetworkClipboard(
-            Map<String, Position> relativeJoints,
-            List<FenceRowClipboard> rows
-    ) {
-    }
-
-    private record MultiObjectClipboardEntry(
-            PlannerObject template,
-            Position relativePosition,
-            FenceNetworkClipboard fenceNetwork
-    ) {
-    }
-
     private record MultiObjectDragState(
             Position pointerStart,
             Map<String, Position> objectPositions,
@@ -16240,25 +15916,6 @@ public class PlaaniseppApp extends Application {
             Position visualCenter,
             double rotationDegrees,
             List<Position> points
-    ) {
-    }
-
-    private record FenceRowClipboard(
-            String name,
-            String groupName,
-            String notes,
-            boolean showMapLabel,
-            int segmentCount,
-            double segmentLengthMeters,
-            String colorHex,
-            double widthPixels,
-            double opacity,
-            int gardenStoneAdjustment,
-            boolean highFence,
-            boolean showInventoryLabel,
-            Position inventoryLabelOffset,
-            String startJointId,
-            String endJointId
     ) {
     }
 

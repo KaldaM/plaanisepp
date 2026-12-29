@@ -69,9 +69,11 @@ Tühja plaani olekuriba juhendab esimese objektini lühikese tegevusreaga „Val
 
 Festivali inventari tippvajaduse ja esemete ürituste vahel ümberpaigutamise arvutus on **väga madala prioriteediga**. Seda ei teostata enne, kui korraldajate põhiteekond on päriskasutuses kinnitatud ja ürituste ajastamise tegelikud reeglid on selged.
 
-### Idee: objektide kopeerimine Plaanisepa akende vahel
+### Objektide kopeerimine Plaanisepa akende vahel
 
-Korraldaja võiks kopeerida telgi või mitu valitud objekti ühes Plaanisepa aknas `Ctrl+C` abil ja kleepida need teises aknas avatud plaani `Ctrl+V` abil. Nii saaks näiteks versioonikonflikti lahendamisel teisest harust vajaliku telgi üle tuua koos nime, värvi ja mõõtudega. Mitmikvalikul võiks säilida objektide omavaheline paigutus ning kleepimise saaks ühe sammuga tagasi võtta.
+Vali **Fail → Uus aken** ning ava teises aknas sihtplaan. Vali lähteplaanis üks või mitu objekti ja vajuta `Ctrl+C`. Teises aknas kleebib `Ctrl+V` valiku nähtava kaardi keskkohta. Täpse asukoha saad valida kaardil paremklõpsuga **Kleebi**. `Ctrl+Z` võtab terve kleepimise ühe sammuga tagasi.
+
+Teises plaanis vaba nimi säilib. Korduva nime korral lisandub „koopia”, seejärel „koopia 2” jne. Üle toodud objektidel säilivad mõõdud, värvid, inventar ja omavaheline paigutus sihtplaani mõõtkavas. Ühendatud aiad tulevad kaasa tervikuna. Kaablid jäävad lähteplaani. Tekstid jäävad teiste akende vahel seotuks ainult siis, kui lähteobjekt on samuti valikus. Samas plaanis jäävad alles koopia nime järelliide ja nihkega kleepimine.
 
 ### Järgmine konkreetne töö
 
