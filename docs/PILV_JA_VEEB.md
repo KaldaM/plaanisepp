@@ -176,4 +176,6 @@ Kohustuslikud stsenaariumid:
 
 Hiljem lisa tiimi plaani juurde **„Versiooniajalugu”**, kus on näha näiteks viis viimast Drive’i salvestust. Kuva salvestamise aeg ja võimalusel autor. Paralleelsed harud peavad olema eristatavad. Vana versiooni saab esmalt eraldi töökoopiana avada, et selle sisu enne taastamist kontrollida.
 
+**Konfliktiharude avamine:** Kui aktiivseid harusid on kaks ja üks on juba avatud, vali konfliktiribal **Ava teine haru uues aknas**. Rohkemate harude puhul saad valida, millise kõrvale avad. Tiimi loendis avab **Ava uues aknas** valitud konfliktiharu eraldi töökoopiana. Esimese akna salvestamata muudatused säilivad. Teisest aknast saab vajalikud objektid üle kopeerida. Haru avamine ega kleepimine ei lahenda konflikti automaatselt. Saada ühendatud plaan pilve ja vali seejärel **Jäta haru aktiivseks…**.
+
 **„Taasta see versioon”** avaldab vana plaanisisu uue Drive’i versioonina ja uuendab kinnituse järel kataloogiviidet. Praegune versioon jääb ajalukku. Taastamine nõuab festivali toimetajaõigust ja vajalikke Drive’i faililube. Viis kirjet on vaate vaikimisi piir. Drive’is säilitamise ja kustutamise kord otsustatakse eraldi.

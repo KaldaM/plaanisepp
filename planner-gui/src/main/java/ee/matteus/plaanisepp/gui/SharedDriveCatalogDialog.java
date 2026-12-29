@@ -63,7 +63,7 @@ final class SharedDriveCatalogDialog {
                 String label = plan.name() + "\n" + plan.details().description();
                 if (plan.conflict()) {
                     String id = plan.fileId();
-                    label += " · Konflikti haru " + id.substring(Math.max(0, id.length() - 8));
+                    label += " · Konflikti haru " + DriveBranchComparison.branchLabel(id);
                 }
                 group.getChildren().add(new TreeItem<>(new Row(label, festival, plan)));
             }
@@ -74,15 +74,22 @@ final class SharedDriveCatalogDialog {
         tree.setPrefSize(560, 310);
         var help = new Label();
         help.setWrapText(true);
+        var newWindow = new Button("Ava uues aknas");
+        newWindow.managedProperty().bind(newWindow.visibleProperty());
+        newWindow.setMinWidth(Button.USE_PREF_SIZE);
+        newWindow.setOnAction(event -> {
+            Row selected = tree.getSelectionModel().getSelectedItem().getValue();
+            dialog.setResult(new Choice(selected.festival(), selected.plan(), Action.OPEN_WINDOW));
+        });
         var compare = new Button("Võrdle versioone");
         compare.managedProperty().bind(compare.visibleProperty());
         compare.setMinWidth(Button.USE_PREF_SIZE);
         compare.setOnAction(event -> {
             Row selected = tree.getSelectionModel().getSelectedItem().getValue();
-            dialog.setResult(new Choice(selected.festival(), selected.plan(), false, false, false, true));
+            dialog.setResult(new Choice(selected.festival(), selected.plan(), Action.COMPARE));
         });
         HBox.setHgrow(help, Priority.ALWAYS);
-        var content = new VBox(9, new HBox(10, help, compare), tree);
+        var content = new VBox(9, new HBox(10, help, newWindow, compare), tree);
         if (listing.festivals().isEmpty()) {
             var subject = new TextField(listing.subject());
             subject.setEditable(false);
@@ -95,6 +102,7 @@ final class SharedDriveCatalogDialog {
             Row row = selection.get() == null ? null : selection.get().getValue();
             boolean planSelected = row != null && row.plan() != null;
             compare.setVisible(planSelected && row.plan().conflict());
+            newWindow.setVisible(compare.isVisible());
             dialog.getDialogPane().lookupButton(open).setDisable(!planSelected);
             dialog.getDialogPane().lookupButton(history).setDisable(!planSelected);
             if (resolveButton != null) {
@@ -118,7 +126,9 @@ final class SharedDriveCatalogDialog {
         dialog.setResultConverter(button -> {
             if (selection.get() == null || button == ButtonType.CANCEL) return null;
             Row row = selection.get().getValue();
-            return new Choice(row.festival(), row.plan(), button == register, button == history, button == resolve, false);
+            Action action = button == register ? Action.REGISTER : button == history ? Action.HISTORY
+                    : button == resolve ? Action.RESOLVE : Action.OPEN;
+            return new Choice(row.festival(), row.plan(), action);
         });
         return dialog.showAndWait();
     }
@@ -142,7 +152,7 @@ final class SharedDriveCatalogDialog {
 
     private static String registrationHelp(Row row, CloudPlanRevision source, String planName) {
         if (row != null && row.plan() != null && row.plan().conflict()) {
-            return "Plaanil on mitu aktiivset versiooni. Võrdlus avaneb brauseris ja jätab harud alles.";
+            return "Ava valitud haru eraldi aknas või võrdle versioone brauseris.";
         }
         if (row == null || row.plan() != null) {
             return "Avatud plaani lisamiseks vali festivali rida.";
@@ -160,8 +170,9 @@ final class SharedDriveCatalogDialog {
                 + row.festival().name() + "” Drive’i kausta ja lisab selle tiimi loendisse.";
     }
 
-    record Choice(SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan,
-                  boolean register, boolean history, boolean resolve, boolean compare) {}
+    enum Action { OPEN, OPEN_WINDOW, REGISTER, HISTORY, RESOLVE, COMPARE }
+
+    record Choice(SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan, Action action) {}
 
     private record Row(String label, SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan) {
         @Override public String toString() {

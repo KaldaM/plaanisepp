@@ -22,17 +22,20 @@ final class DriveConflictMonitor {
     private final Supplier<String> token;
     private Task<List<SharedDriveCatalog.PlanRef>> pending;
     private List<SharedDriveCatalog.PlanRef> branches = List.of();
+    private final Button otherButton = new Button();
+    private List<SharedDriveCatalog.PlanRef> others = List.of();
     private File file;
     private String address = "";
 
     DriveConflictMonitor(Supplier<String> token, Consumer<List<SharedDriveCatalog.PlanRef>> compare,
-                         Runnable showCatalog) {
+                         Consumer<List<SharedDriveCatalog.PlanRef>> openOther, Runnable showCatalog) {
         this.token = token;
         var compareButton = new Button("Võrdle versioone…");
         var catalogButton = new Button("Ava tiimi plaanid");
         catalogButton.setOnAction(event -> showCatalog.run());
         message.setWrapText(true);
-        bar = new HBox(10, message, compareButton, catalogButton);
+        otherButton.setOnAction(event -> openOther.accept(others));
+        bar = new HBox(10, message, otherButton, compareButton, catalogButton);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("conflict-notice");
         bar.managedProperty().bind(bar.visibleProperty());
@@ -78,11 +81,14 @@ final class DriveConflictMonitor {
         var path = file.toPath();
         String origin = address;
         var task = new Task<List<SharedDriveCatalog.PlanRef>>() {
+            private String currentId = "";
+
             @Override
             protected List<SharedDriveCatalog.PlanRef> call() throws IOException, InterruptedException {
                 var copy = LocalPlanWorkingCopyRepository.openDefault().findWorkingCopy(path);
                 if (copy.isEmpty() || copy.get().cloudRevision() == null) return List.of();
                 var source = copy.get().cloudRevision();
+                currentId = source.fileId();
                 var heads = new SharedDriveCatalog(origin).activeBranches(credential, source);
                 return orderedBranches(heads, source.fileId());
             }
@@ -92,6 +98,11 @@ final class DriveConflictMonitor {
             if (pending != task) return;
             pending = null;
             display(task.getValue());
+            others = otherBranches(branches, task.currentId);
+            otherButton.setText(others.size() == 1 ? "Ava teine haru uues aknas" : "Ava haru uues aknas…");
+            if (!branches.isEmpty() && others.size() < branches.size()) {
+                message.setText(message.getText() + " Avatud haru " + DriveBranchComparison.branchLabel(task.currentId));
+            }
             timer.playFromStart();
         });
         task.setOnFailed(event -> {
@@ -107,6 +118,10 @@ final class DriveConflictMonitor {
     static List<SharedDriveCatalog.PlanRef> orderedBranches(List<SharedDriveCatalog.PlanRef> heads, String fileId) {
         if (heads.size() < 2) return List.of();
         return heads.stream().sorted(java.util.Comparator.comparing(ref -> !ref.fileId().equals(fileId))).toList();
+    }
+
+    static List<SharedDriveCatalog.PlanRef> otherBranches(List<SharedDriveCatalog.PlanRef> heads, String currentId) {
+        return heads.stream().filter(ref -> !ref.fileId().equals(currentId)).toList();
     }
 
     private void display(List<SharedDriveCatalog.PlanRef> active) {

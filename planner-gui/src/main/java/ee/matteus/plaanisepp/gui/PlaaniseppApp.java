@@ -597,7 +597,7 @@ public class PlaaniseppApp extends Application {
         root.setCenter(createContent());
         var status = createStatusBar();
         conflictMonitor = new DriveConflictMonitor(() -> googleDrive.cachedCatalogToken(Instant.now()),
-                this::compareDriveBranches, this::showSharedDriveCatalog);
+                this::compareDriveBranches, this::openOtherBranch, this::showSharedDriveCatalog);
         conflictMonitor.bar().disableProperty().bind(cancelDriveButton.visibleProperty());
         root.setBottom(new VBox(conflictMonitor.bar(), status));
         stage.setOnHidden(event -> conflictMonitor.suspend());
@@ -1096,26 +1096,28 @@ public class PlaaniseppApp extends Application {
         }
     }
 
+    private void openNewWindow(Path file) {
+        try {
+            PlaaniseppLauncher.openNewWindow(file).onExit()
+                    .completeOnTimeout(null, 30, java.util.concurrent.TimeUnit.SECONDS)
+                    .thenAccept(process -> {
+                        if (process != null && process.exitValue() != 0) {
+                            Platform.runLater(() -> showError("Uue akna avamine ebaõnnestus",
+                                    "Plaanisepp sulgus käivitamisel. Veakood " + process.exitValue() + "."));
+                        }
+                    });
+        } catch (IOException failure) {
+            showError("Uue akna avamine ebaõnnestus", failure.getMessage());
+        }
+    }
+
     private MenuBar createMenuBar() {
         MenuItem newPlanItem = new MenuItem("Uus plaan…");
         newPlanItem.setAccelerator(new KeyCodeCombination(KeyCode.N, KeyCombination.CONTROL_DOWN));
         newPlanItem.setOnAction(event -> newPlan());
 
         MenuItem newWindowItem = new MenuItem("Uus aken");
-        newWindowItem.setOnAction(event -> {
-            try {
-                PlaaniseppLauncher.openNewWindow().onExit()
-                        .completeOnTimeout(null, 30, java.util.concurrent.TimeUnit.SECONDS)
-                        .thenAccept(process -> {
-                            if (process != null && process.exitValue() != 0) {
-                                Platform.runLater(() -> showError("Uue akna avamine ebaõnnestus",
-                                        "Plaanisepp sulgus käivitamisel. Veakood " + process.exitValue() + "."));
-                            }
-                        });
-            } catch (IOException failure) {
-                showError("Uue akna avamine ebaõnnestus", failure.getMessage());
-            }
-        });
+        newWindowItem.setOnAction(event -> openNewWindow(null));
 
         MenuItem openPlanItem = new MenuItem("Ava…");
         openPlanItem.setAccelerator(new KeyCodeCombination(KeyCode.O, KeyCombination.CONTROL_DOWN));
@@ -15537,24 +15539,39 @@ public class PlaaniseppApp extends Application {
             var workingCopy = session.source();
             var source = workingCopy == null ? null : workingCopy.cloudRevision();
             SharedDriveCatalogDialog.show(stage, listing, source, plan.name(), previousSelection).ifPresent(choice -> {
-                if (choice.register()) {
-                    if (!java.util.Objects.equals(current, planFileSession.currentFile())) {
-                        setDriveStatus("Avatud plaan muutus. Ava tiimi pilveplaanid uuesti.", true);
-                        return;
+                switch (choice.action()) {
+                    case REGISTER -> {
+                        if (!java.util.Objects.equals(current, planFileSession.currentFile())) {
+                            setDriveStatus("Avatud plaan muutus. Ava tiimi pilveplaanid uuesti.", true);
+                            return;
+                        }
+                        uploadDrivePlan(new GoogleDrivePlanUpload.TeamDestination(choice.festival(), session.driveAccount()));
                     }
-                    uploadDrivePlan(new GoogleDrivePlanUpload.TeamDestination(choice.festival(), session.driveAccount()));
-                } else if (choice.compare()) {
-                    var heads = choice.festival().plans().stream()
-                            .filter(ref -> ref.planId().equals(choice.plan().planId())).toList();
-                    compareDriveBranches(DriveConflictMonitor.orderedBranches(heads, choice.plan().fileId()));
-                } else if (choice.resolve()) {
-                    resolveDriveConflict(catalog, choice, configuration, openBrowser);
-                } else if (choice.history()) {
-                    showDriveRevisionHistory(catalog, choice, configuration, openBrowser);
-                } else if (choice.plan() != null) {
-                    openCatalogRevision(catalog, choice.plan(), configuration, openBrowser);
+                    case COMPARE -> {
+                        var heads = choice.festival().plans().stream()
+                                .filter(ref -> ref.planId().equals(choice.plan().planId())).toList();
+                        compareDriveBranches(DriveConflictMonitor.orderedBranches(heads, choice.plan().fileId()));
+                    }
+                    case RESOLVE -> resolveDriveConflict(catalog, choice, configuration, openBrowser);
+                    case HISTORY -> showDriveRevisionHistory(catalog, choice, configuration, openBrowser);
+                    case OPEN -> openCatalogRevision(catalog, choice.plan(), configuration, openBrowser);
+                    case OPEN_WINDOW -> openCatalogRevision(catalog, choice.plan(), configuration, openBrowser, true);
                 }
             });
+        });
+    }
+
+    private void openOtherBranch(List<SharedDriveCatalog.PlanRef> others) {
+        if (driveWorker != null) return;
+        DriveBranchComparison.chooseOther(stage, others).ifPresent(branch -> {
+            File configuration = chooseGoogleConfiguration();
+            if (configuration == null) return;
+            try {
+                openCatalogRevision(new SharedDriveCatalog(sharedCatalogAddress().strip()), branch, configuration,
+                        uri -> getHostServices().showDocument(uri.toString()), true);
+            } catch (IllegalArgumentException failure) {
+                showError("Kataloogi aadress ei sobi", failure.getMessage());
+            }
         });
     }
 
@@ -15640,6 +15657,11 @@ public class PlaaniseppApp extends Application {
 
     private void openCatalogRevision(SharedDriveCatalog catalog, SharedDriveCatalog.PlanRef revision, File configuration,
                                      java.util.function.Consumer<java.net.URI> openBrowser) {
+        openCatalogRevision(catalog, revision, configuration, openBrowser, false);
+    }
+
+    private void openCatalogRevision(SharedDriveCatalog catalog, SharedDriveCatalog.PlanRef revision, File configuration,
+                                     java.util.function.Consumer<java.net.URI> openBrowser, boolean newWindow) {
         var download = new javafx.concurrent.Task<Path>() {
             @Override
             protected Path call() throws IOException, InterruptedException {
@@ -15647,10 +15669,17 @@ public class PlaaniseppApp extends Application {
             }
         };
         runDriveTask(download, revision.serviceRead() ? "Avan plaani tiimi teenusekonto kaudu…"
-                : "Avan kataloogis valitud Drive’i versiooni…", file -> openImportedDrivePlan(file, revision.serviceRead()),
+                : "Avan kataloogis valitud Drive’i versiooni…", file -> {
+                    if (newWindow) {
+                        driveStatusLabel.setVisible(false);
+                        openNewWindow(file);
+                    } else {
+                        openImportedDrivePlan(file, revision.serviceRead());
+                    }
+                },
                 reason -> {
                     if (SharedDriveCatalogDialog.retryOpen(stage, revision.name(), reason)) {
-                        openCatalogRevision(catalog, revision, configuration, openBrowser);
+                        openCatalogRevision(catalog, revision, configuration, openBrowser, newWindow);
                     }
                 });
     }

@@ -43,10 +43,29 @@ final class DriveBranchComparison {
         return dialog.showAndWait();
     }
 
+    static Optional<SharedDriveCatalog.PlanRef> chooseOther(Window owner, List<SharedDriveCatalog.PlanRef> others) {
+        if (others.isEmpty()) return Optional.empty();
+        if (others.size() == 1) return Optional.of(others.getFirst());
+        var dialog = UiTheme.dialog(new Dialog<SharedDriveCatalog.PlanRef>());
+        dialog.initOwner(owner);
+        dialog.setTitle("Ava haru uues aknas");
+        dialog.setHeaderText("Vali aktiivne haru");
+        var selected = selector(others, 0);
+        dialog.getDialogPane().setContent(selected);
+        var open = new ButtonType("Ava uues aknas", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(open, ButtonType.CANCEL);
+        dialog.setResultConverter(button -> button == open ? selected.getValue().plan() : null);
+        return dialog.showAndWait();
+    }
+
+    static String branchLabel(String id) {
+        return id.substring(Math.max(0, id.length() - 8));
+    }
+
     private record Option(SharedDriveCatalog.PlanRef plan) {
         @Override public String toString() {
             String id = plan.fileId();
-            return plan.details().description() + " · " + id.substring(Math.max(0, id.length() - 8));
+            return plan.details().description() + " · " + branchLabel(id);
         }
     }
 
