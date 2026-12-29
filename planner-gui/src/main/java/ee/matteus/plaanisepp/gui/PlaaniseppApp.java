@@ -362,6 +362,8 @@ public class PlaaniseppApp extends Application {
     private Label driveStatusLabel;
     private final MenuButton googleAccountMenu = new MenuButton("Google · Sisse logimata");
     private final MenuItem retryCatalogItem = new MenuItem("Uuenda tiimi plaani viidet");
+    private final javafx.beans.property.ObjectProperty<GoogleDrivePlanImport.AccountInfo> googleProfile =
+            new javafx.beans.property.SimpleObjectProperty<>();
     private final PauseTransition googleAccountExpiry = new PauseTransition();
     private String googleAccountName = "";
     private Button cancelDriveButton;
@@ -748,6 +750,7 @@ public class PlaaniseppApp extends Application {
         markClean();
         stage.show();
         updateWindowTitle();
+        if (startupCatalogPlan == null) restoreGoogleAccount();
         if (startupPlanError != null) {
             showError("Plaanifaili avamine ebaõnnestus", startupPlanError);
         } else if (startupCatalogPlan != null) {
@@ -1972,7 +1975,10 @@ public class PlaaniseppApp extends Application {
             retryCatalogItem.setVisible(copy != null && !copy.catalogOutbox().isEmpty());
         });
         populateGoogleAccountMenu(null);
-        googleAccountExpiry.setOnFinished(event -> updateGoogleAccount());
+        googleAccountExpiry.setOnFinished(event -> {
+            if (driveWorker == null && googleDrive.hasRememberedAccount()) restoreGoogleAccount();
+            else updateGoogleAccount();
+        });
         HBox bar = new HBox(mapToolStatusLabel, spacer, driveStatusLabel, cancelDriveButton,
                 planTitleLabel, saveStatusLabel, googleAccountMenu);
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -15425,6 +15431,11 @@ public class PlaaniseppApp extends Application {
             profile.setDisable(true);
             profile.getStyleClass().add("google-profile");
             items.add(profile);
+            if (googleDrive.storageFailed()) {
+                var temporary = new MenuItem("Sisselogimine kehtib ainult selles aknas");
+                temporary.setDisable(true);
+                items.add(temporary);
+            }
         }
         MenuItem signIn = new MenuItem(account == null ? "Logi Google’iga sisse…" : "Vaheta Google’i kontot…");
         signIn.setOnAction(event -> chooseGoogleAccount());
@@ -15440,8 +15451,38 @@ public class PlaaniseppApp extends Application {
         MenuItem configuration = new MenuItem("Google’i sisselogimise seadistus (JSON)…");
         configuration.setOnAction(event -> selectGoogleConfiguration());
         settings.getItems().addAll(address, configuration);
-        items.addAll(signIn, new SeparatorMenuItem(), team, open, copies, retryCatalogItem,
+        items.add(signIn);
+        if (account != null || googleDrive.hasRememberedAccount()) {
+            MenuItem signOut = new MenuItem("Logi välja");
+            signOut.setOnAction(event -> signOutGoogleAccount());
+            items.add(signOut);
+        }
+        items.addAll(new SeparatorMenuItem(), team, open, copies, retryCatalogItem,
                 new SeparatorMenuItem(), settings);
+    }
+
+    private void restoreGoogleAccount() {
+        File configuration = savedGoogleConfiguration();
+        if (configuration == null || driveWorker != null) return;
+        var task = new javafx.concurrent.Task<Boolean>() {
+            @Override
+            protected Boolean call() throws IOException, InterruptedException {
+                return googleDrive.restore(configuration.toPath());
+            }
+        };
+        runDriveTask(task, "Taastan Google’i seanssi…", ignored -> driveStatusLabel.setVisible(false));
+    }
+
+    private void signOutGoogleAccount() {
+        if (driveWorker != null) return;
+        var task = new javafx.concurrent.Task<Void>() {
+            @Override
+            protected Void call() throws IOException, InterruptedException {
+                googleDrive.signOut();
+                return null;
+            }
+        };
+        runDriveTask(task, "Login välja…", ignored -> setDriveStatus("Plaanisepast välja logitud.", false));
     }
 
     private void chooseGoogleAccount() {
@@ -15463,6 +15504,11 @@ public class PlaaniseppApp extends Application {
     }
 
     private File chooseGoogleConfiguration() {
+        File saved = savedGoogleConfiguration();
+        return saved == null ? selectGoogleConfiguration() : saved;
+    }
+
+    private File savedGoogleConfiguration() {
         if (googleDriveConfiguration == null) {
             String savedPath = preferences.get("googleDriveConfigurationPath", "");
             if (!savedPath.isBlank()) {
@@ -15470,7 +15516,7 @@ public class PlaaniseppApp extends Application {
             }
         }
         return googleDriveConfiguration != null && googleDriveConfiguration.isFile()
-                ? googleDriveConfiguration : selectGoogleConfiguration();
+                ? googleDriveConfiguration : null;
     }
 
     private File selectGoogleConfiguration() {
@@ -15989,14 +16035,18 @@ public class PlaaniseppApp extends Application {
         googleAccountExpiry.stop();
         Instant now = Instant.now();
         var account = googleDrive.activeAccount(now);
+        googleProfile.set(account);
         googleAccountName = account == null ? "" : account.label();
         googleAccountMenu.hide();
         populateGoogleAccountMenu(account);
         googleAccountMenu.setText("Google · " + (account == null ? "Sisse logimata" : googleAccountName));
         googleAccountMenu.setTooltip(null);
         if (account != null) {
-            googleAccountMenu.setTooltip(new Tooltip(account.details()));
-            googleAccountExpiry.setDuration(Duration.millis(account.expiresAt().toEpochMilli() - now.toEpochMilli() + 1));
+            googleAccountMenu.setTooltip(new Tooltip(account.details() + (googleDrive.storageFailed()
+                    ? "\nTurvahoidlasse salvestamine ebaõnnestus. Järgmisel käivitamisel logi uuesti sisse." : "")));
+            long remaining = account.expiresAt().toEpochMilli() - now.toEpochMilli();
+            long delay = googleDrive.hasRememberedAccount() && remaining > 120_000 ? remaining - 90_000 : remaining + 1;
+            googleAccountExpiry.setDuration(Duration.millis(delay));
             googleAccountExpiry.playFromStart();
         }
         updateWindowTitle();
@@ -16020,8 +16070,8 @@ public class PlaaniseppApp extends Application {
         StartupPlanDialog.show(
                 stage,
                 recentPlansWithMetadata(),
-                googleDrive.activeAccount(Instant.now()),
-                driveWorker != null,
+                googleProfile,
+                cancelDriveButton.visibleProperty(),
                 this::showFestivalSummary,
                 this::showGettingStartedGuide
         )

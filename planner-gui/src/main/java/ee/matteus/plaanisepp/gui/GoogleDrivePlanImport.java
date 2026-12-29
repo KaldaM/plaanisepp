@@ -34,15 +34,44 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 final class GoogleDrivePlanImport {
-    private static final String DRIVE = "https://www.googleapis.com/drive/v3/";
-    private static final String SCOPE = "https://www.googleapis.com/auth/drive.file";
+    private final String driveAddress;
+    private final URI tokenEndpoint;
+    private final GoogleSessionStore store;
+    private boolean remembered;
+    private boolean storageFailed;
+    private static final String SCOPE = "openid profile https://www.googleapis.com/auth/drive.file";
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(45);
     static final int MAX_DOWNLOAD_BYTES = 110 * 1024 * 1024;
     private Authorization session;
     private String catalogIdToken;
-    private Instant catalogTokenExpiry = Instant.EPOCH;
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+
+    GoogleDrivePlanImport() {
+        this(GoogleSessionStore.system(), URI.create("https://oauth2.googleapis.com/token"),
+                "https://www.googleapis.com/drive/v3/");
+    }
+
+    GoogleDrivePlanImport(GoogleSessionStore store, URI tokenEndpoint, String driveAddress) {
+        this.store = store;
+        this.tokenEndpoint = tokenEndpoint;
+        this.driveAddress = driveAddress;
+    }
+
+    boolean hasRememberedAccount() {
+        return remembered;
+    }
+
+    boolean storageFailed() {
+        return storageFailed;
+    }
+
+    void signOut() throws IOException, InterruptedException {
+        clearSession();
+        remembered = false;
+        storageFailed = false;
+        store.clear();
+    }
 
     Path importPlan(Path configuration, Consumer<URI> openBrowser) throws IOException, InterruptedException {
         return download(authorize(configuration, openBrowser, null), null);
@@ -57,7 +86,6 @@ final class GoogleDrivePlanImport {
     private void clearSession() {
         session = null;
         catalogIdToken = null;
-        catalogTokenExpiry = Instant.EPOCH;
     }
 
     AccountInfo activeAccount(Instant now) {
@@ -66,7 +94,7 @@ final class GoogleDrivePlanImport {
 
     // A background check must never start a browser sign-in.
     String cachedCatalogToken(Instant now) {
-        return activeAccount(now) != null && catalogTokenExpiry.isAfter(now.plusSeconds(60)) ? catalogIdToken : null;
+        return activeAccount(now.plusSeconds(60)) == null ? null : catalogIdToken;
     }
 
     void chooseAccount(Path configuration, Consumer<URI> openBrowser) throws IOException, InterruptedException {
@@ -82,9 +110,10 @@ final class GoogleDrivePlanImport {
     String signInToCatalog(Path configuration, Consumer<URI> openBrowser, CloudPlanRevision expected)
             throws IOException, InterruptedException {
         String client = required(json.readTree(configuration.toFile()).path("installed"), "client_id");
-        if (catalogIdToken == null || session == null || !session.clientId().equals(client)
-                || expected != null && !session.canReuse(expected.connectionId(), expected.accountSub(), Instant.now())
-                || !catalogTokenExpiry.isAfter(Instant.now().plusSeconds(60))) {
+        Instant now = Instant.now();
+        boolean matches = cachedCatalogToken(now) != null && session.clientId().equals(client)
+                && (expected == null || session.canReuse(expected.connectionId(), expected.accountSub(), now));
+        if (!matches && !restore(configuration, expected)) {
             authorize(configuration, openBrowser, expected, false, null, true);
         }
         return catalogIdToken;
@@ -264,8 +293,13 @@ final class GoogleDrivePlanImport {
         if (source != null && !source.connectionId().equals(clientId)) {
             throw new IOException("Vali sama Google’i kliendi seadistus, millega see plaan imporditi.");
         }
-        if (!usePicker && !catalogSignIn && source != null && session != null && session.canReuse(clientId, source.accountSub(), Instant.now())) {
-            return new Authorization(clientId, session.account(), session.token(), source.fileId(), session.identity());
+        if (!usePicker && !catalogSignIn && source != null) {
+            if (session == null || !session.canReuse(clientId, source.accountSub(), Instant.now())) {
+                restore(configuration, source);
+            }
+            if (session != null && session.canReuse(clientId, source.accountSub(), Instant.now())) {
+                return new Authorization(clientId, session.account(), session.token(), source.fileId(), session.identity());
+            }
         }
         var parameters = new HashMap<String, String>();
         String verifier = randomToken();
@@ -302,8 +336,9 @@ final class GoogleDrivePlanImport {
         try {
             server.start();
             parameters.putAll(Map.of("client_id", clientId, "redirect_uri", redirect, "response_type", "code",
-                    "scope", catalogSignIn ? "openid profile " + SCOPE : SCOPE, "state", state, "code_challenge", base64(hash(verifier.getBytes(StandardCharsets.US_ASCII))),
-                    "code_challenge_method", "S256", "prompt", usePicker ? "consent select_account" : "select_account"));
+                    "scope", SCOPE, "state", state, "code_challenge", base64(hash(verifier.getBytes(StandardCharsets.US_ASCII))),
+                    "code_challenge_method", "S256", "prompt", "consent select_account"));
+            parameters.put("access_type", "offline");
             if (usePicker) {
                 parameters.put("trigger_onepick", "true");
             }
@@ -326,35 +361,95 @@ final class GoogleDrivePlanImport {
             server.stop(0);
         }
 
-        var tokenRequest = HttpRequest.newBuilder(URI.create("https://oauth2.googleapis.com/token"))
-                .timeout(REQUEST_TIMEOUT).header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(form(Map.of("client_id", clientId,
-                        "client_secret", clientSecret, "redirect_uri", redirect, "code", picked.code(),
-                        "code_verifier", verifier, "grant_type", "authorization_code")))).build();
-        JsonNode credentials = readJson(tokenRequest);
-        String token = required(credentials, "access_token");
-
-        JsonNode user = readJson(get("about?fields=user(permissionId,displayName,emailAddress)", token)).path("user");
-        String account = required(user, "permissionId");
-        if (source != null && !source.accountSub().equals(account)) {
-            throw new IOException("Vali sama Google’i konto, millega plaan imporditi.");
-        }
+        JsonNode credentials = readJson(tokenRequest(Map.of("client_id", clientId, "client_secret", clientSecret,
+                "redirect_uri", redirect, "code", picked.code(), "code_verifier", verifier, "grant_type", "authorization_code")));
         if (targetFile != null && !targetFile.equals(picked.fileId())) {
             throw new IOException("Vali kataloogis avatud plaanifail.");
         }
         if (targetFile == null && usePicker && source != null && !source.festivalFolderId().equals(picked.fileId())) {
             throw new IOException("Vali plaani algne festivalikaust.");
         }
-        if (catalogSignIn) {
-            catalogIdToken = required(credentials, "id_token");
-            catalogTokenExpiry = Instant.now().plusSeconds(3300);
-        } else if (session != null && (!session.account().equals(account) || !session.clientId().equals(clientId))) {
-            catalogIdToken = null;
+        var result = accept(clientId, credentials, picked.fileId(), source == null ? null : source.accountSub());
+        remember(result, credentials.path("refresh_token").asText(""));
+        return result;
+    }
+
+    private HttpRequest tokenRequest(Map<String, String> fields) {
+        return HttpRequest.newBuilder(tokenEndpoint).timeout(REQUEST_TIMEOUT)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form(fields))).build();
+    }
+
+    // Never open a browser from startup or a timer. Only an explicit cloud action may do that.
+    boolean restore(Path configuration) throws IOException, InterruptedException {
+        return restore(configuration, null);
+    }
+
+    private boolean restore(Path configuration, CloudPlanRevision expected) throws IOException, InterruptedException {
+        JsonNode client = json.readTree(configuration.toFile()).path("installed");
+        String clientId = required(client, "client_id");
+        String saved;
+        try {
+            saved = store.load();
+        } catch (IOException unavailable) {
+            return false;
+        }
+        if (saved.isBlank()) {
+            remembered = false;
+            return false;
+        }
+        String[] parts = saved.split(":", 3);
+        if (parts.length != 3 || !clientId.equals(parts[0]) || parts[1].isBlank() || parts[2].isBlank()) return false;
+        String account = parts[1];
+        if (expected != null && (!clientId.equals(expected.connectionId()) || !account.equals(expected.accountSub()))) return false;
+        // A second window may have selected a different account since this window signed in.
+        if (session != null && (!session.clientId().equals(clientId) || !session.account().equals(account))) return false;
+        remembered = true;
+        var request = tokenRequest(Map.of("client_id", clientId, "client_secret", required(client, "client_secret"),
+                "grant_type", "refresh_token", "refresh_token", parts[2]));
+        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            if (response.statusCode() == 400 && "invalid_grant".equals(json.readTree(response.body()).path("error").asText())) {
+                signOut();
+                return false;
+            }
+            throw new IOException("Google’i seanssi ei saanud uuendada. Proovi hiljem uuesti.");
+        }
+        JsonNode credentials = json.readTree(response.body());
+        var result = accept(clientId, credentials, "", account);
+        if (credentials.hasNonNull("refresh_token")) remember(result, credentials.path("refresh_token").asText());
+        return true;
+    }
+
+    private void remember(Authorization authorization, String refresh) throws InterruptedException {
+        try {
+            if (refresh.isBlank()) {
+                store.clear();
+            } else {
+                store.save(authorization.clientId() + ":" + authorization.account() + ":" + refresh);
+            }
+            remembered = !refresh.isBlank();
+            storageFailed = !remembered;
+        } catch (IOException unavailable) {
+            remembered = false;
+            storageFailed = true;
+        }
+    }
+
+    private Authorization accept(String clientId, JsonNode credentials, String selectedId, String expectedAccount)
+            throws IOException, InterruptedException {
+        String token = required(credentials, "access_token");
+        String idToken = required(credentials, "id_token");
+        JsonNode user = readJson(get("about?fields=user(permissionId,displayName,emailAddress)", token)).path("user");
+        String account = required(user, "permissionId");
+        if (expectedAccount != null && !expectedAccount.equals(account)) {
+            throw new IOException("Vali sama Google’i konto, millega plaan imporditi.");
         }
         long lifetime = Math.clamp(credentials.path("expires_in").asLong(), 0, 3600);
         var identity = new AccountInfo(user.path("displayName").asText("").strip(),
                 user.path("emailAddress").asText("").strip(), Instant.now().plusSeconds(lifetime));
-        session = new Authorization(clientId, account, token, picked.fileId(), identity);
+        catalogIdToken = idToken;
+        session = new Authorization(clientId, account, token, selectedId, identity);
         return session;
     }
 
@@ -382,7 +477,7 @@ final class GoogleDrivePlanImport {
     }
 
     HttpRequest get(String path, String token) {
-        return HttpRequest.newBuilder(URI.create(DRIVE + path)).timeout(REQUEST_TIMEOUT)
+        return HttpRequest.newBuilder(URI.create(driveAddress + path)).timeout(REQUEST_TIMEOUT)
                 .header("Authorization", "Bearer " + token).build();
     }
 

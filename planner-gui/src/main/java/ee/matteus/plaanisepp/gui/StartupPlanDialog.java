@@ -1,5 +1,6 @@
 package ee.matteus.plaanisepp.gui;
 
+import javafx.beans.value.ObservableValue;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -32,8 +33,8 @@ final class StartupPlanDialog {
     static Optional<Choice> show(
             Window owner,
             List<RecentPlan> recentPlans,
-            GoogleDrivePlanImport.AccountInfo account,
-            boolean driveBusy,
+            ObservableValue<GoogleDrivePlanImport.AccountInfo> account,
+            ObservableValue<Boolean> driveBusy,
             Consumer<String> festivalSummaryHandler,
             Runnable gettingStartedHandler
     ) {
@@ -115,17 +116,16 @@ final class StartupPlanDialog {
         drive.setOnAction(event -> dialog.setResult(new Choice(Action.OPEN_DRIVE, null)));
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button google = new Button(account == null ? "Logi Google’iga sisse…" : "Google · " + account.label());
+        Button google = new Button();
         google.setMnemonicParsing(false);
         google.setMaxWidth(230);
-        if (account != null) {
-            google.setTooltip(new Tooltip(account.details() + "\nVaheta Google’i kontot…"));
-            google.setAccessibleText(account.label() + " · Vaheta Google’i kontot");
-        }
+        google.textProperty().bind(account.map(info -> "Google · " + info.label()).orElse("Logi Google’iga sisse…"));
+        google.tooltipProperty().bind(account.map(info -> new Tooltip(info.details() + "\nVaheta Google’i kontot…")));
+        google.accessibleTextProperty().bind(account.map(info -> info.label() + " · Vaheta Google’i kontot"));
         google.setOnAction(event -> dialog.setResult(new Choice(Action.GOOGLE_ACCOUNT, null)));
         HBox cloud = new HBox(8, team, drive, spacer, google);
         cloud.setAlignment(Pos.CENTER_LEFT);
-        cloud.setDisable(driveBusy);
+        cloud.disableProperty().bind(driveBusy);
         content.getChildren().addFirst(cloud);
         content.setMinWidth(560);
         content.setPadding(new Insets(4));

@@ -245,7 +245,7 @@ Praegune töölauavoog kasutab ühes päringus multipart üleslaadimist. Suure f
 
 **Töölaua esimene plaaniloend.** „Fail → Pilveplaanid…” loeb selle arvuti töökoopiate registrit ja rühmitab Drive’iga seotud töökoopiad plaani festivali välja järgi. „Ava töökoopia” töötab kohalikult. „Ava Drive’i versioon” küsib Google’i sisselogimist kitsa `drive.file` loaga, kontrollib seotud kontot ning loeb registris teadaolevat revisjoni otse ID järgi. Kui kohalik töökoopia erineb kinnitatud Drive’i failist, säilitatakse see ning avatakse eraldi koopia. Tiimi täielik kataloog ja teiste korraldajate uuemate revisjonide leidmine jäävad järgmisse etappi. Päris Google’i kontroll pärast taaskäivitust vajab kasutaja sisselogimist.
 
-Plaanisepp jätab Google’i töölauakliendi JSON-faili asukoha meelde ka järgmiseks käivitamiseks. Faili saab menüüst „Vali Google Drive’i seadistus…” vahetada. Juba ühendatud Drive’i plaani avamine ja pilve saatmine kasutavad sama kehtivat mälus hoitavat seanssi, kui Google’i konto ja OAuthi klient klapivad. Pärast rakenduse sulgemist tuleb uuesti sisse logida.
+Plaanisepp jätab Google’i töölauakliendi JSON-faili asukoha meelde ka järgmiseks käivitamiseks. Faili saab menüüst „Vali Google Drive’i seadistus…” vahetada. Juba ühendatud Drive’i plaani avamine ja pilve saatmine kasutavad sama kehtivat mälus hoitavat seanssi, kui Google’i konto ja OAuthi klient klapivad. Uuendatud töölauaversioon taastab järgmisel käivitamisel viimase konto süsteemi turvahoidla abil. Kasutuskäik on kirjas failis [PILV_JA_VEEB.md](PILV_JA_VEEB.md#2-kasutaja-töövood).
 
 **Ühise kataloogi teenuse esimene etapp.** Kataloogi teenus, D1 migratsioon ja automaattestid asuvad kataloogis [web-portal](../web-portal/README.md). Teenus kontrollib Google’i identiteeti ja festivali liikmesust, hoiab tööfailide viiteid ning kuvab paralleelsed revisjonid konfliktina. Cloudflare’i testkeskkond ja API ühendamine töölauarakendusega vajavad järgmist etappi. Drive’i failide ligipääs jääb Google’i kehtestada.
 
@@ -299,3 +299,11 @@ Kataloog registreeris versioonid ligikaudu kolme sekundi vahega. Katse kinnitas 
 Testportaali Worker kasutab Google Workload Identity Federationi kaudu testkausta vaatajaõigusega teenusekontot. Mõlemad korraldajad salvestasid „Pilvekatse3” uue versiooni oma kontoga ja avasid teise konto saadetud versiooni ilma Drive’i faili valimata. Mõlemal korral kinnitas olekuriba teenusekonto kasutamist.
 
 Pärast katset oli D1 kataloogis üks aktiivne versioon. Teenusekontoga Drive’ist alla laaditud faili SHA-256 kattus kataloogikirjega ning failis olid alles „Teenusekonto katse A” ja „Teenusekonto katse B”.
+
+## 18. Google’i seansi taastamine Linuxis
+
+Katsetasime Plaanisepa sulgemist ja uuesti käivitamist kolme järjestikuse sammuna.
+
+1. Pärast esimest sisselogimist ilmus konto nimi käivitamisel kohe. „Pilvekatse3” avanes ilma brauseris kontot valimata ja mõlemad katsetelgid olid nähtavad.
+2. Pärast konto vahetamist taastus järgmisel käivitamisel teine konto.
+3. Pärast „Google → Logi välja” valimist näitas olekuriba järgmisel käivitamisel „Google · Sisse logimata”. Brauser ei avanenud.
