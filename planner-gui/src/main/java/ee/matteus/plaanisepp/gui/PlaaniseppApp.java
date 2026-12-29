@@ -1101,6 +1101,22 @@ public class PlaaniseppApp extends Application {
         newPlanItem.setAccelerator(new KeyCodeCombination(KeyCode.N, KeyCombination.CONTROL_DOWN));
         newPlanItem.setOnAction(event -> newPlan());
 
+        MenuItem newWindowItem = new MenuItem("Uus aken");
+        newWindowItem.setOnAction(event -> {
+            try {
+                PlaaniseppLauncher.openNewWindow().onExit()
+                        .completeOnTimeout(null, 30, java.util.concurrent.TimeUnit.SECONDS)
+                        .thenAccept(process -> {
+                            if (process != null && process.exitValue() != 0) {
+                                Platform.runLater(() -> showError("Uue akna avamine ebaõnnestus",
+                                        "Plaanisepp sulgus käivitamisel. Veakood " + process.exitValue() + "."));
+                            }
+                        });
+            } catch (IOException failure) {
+                showError("Uue akna avamine ebaõnnestus", failure.getMessage());
+            }
+        });
+
         MenuItem openPlanItem = new MenuItem("Ava…");
         openPlanItem.setAccelerator(new KeyCodeCombination(KeyCode.O, KeyCombination.CONTROL_DOWN));
         openPlanItem.setOnAction(event -> openPlan());
@@ -1160,6 +1176,7 @@ public class PlaaniseppApp extends Application {
         Menu fileMenu = new Menu("Fail");
         fileMenu.getItems().addAll(
                 newPlanItem,
+                newWindowItem,
                 openPlanItem,
                 openDrivePlanItem,
                 drivePlansItem,
