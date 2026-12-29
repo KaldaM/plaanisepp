@@ -182,7 +182,10 @@ public class EventPlan {
         transformPixelGeometry(factor, offsetX, offsetY);
     }
 
-    private void transformPixelGeometry(double factor, double offsetX, double offsetY) {
+    public void transformPixelGeometry(double factor, double offsetX, double offsetY) {
+        if (!Double.isFinite(factor) || factor <= 0 || !Double.isFinite(offsetX) || !Double.isFinite(offsetY)) {
+            throw new IllegalArgumentException("Vigane kaardi mõõtkava või nihe.");
+        }
         if (Math.abs(factor - 1.0) < 0.000001
                 && Math.abs(offsetX) < 0.000001
                 && Math.abs(offsetY) < 0.000001) {

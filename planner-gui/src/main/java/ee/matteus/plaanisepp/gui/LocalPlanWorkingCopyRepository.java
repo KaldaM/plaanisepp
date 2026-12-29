@@ -59,6 +59,10 @@ final class LocalPlanWorkingCopyRepository {
         return Path.of(System.getProperty("user.home"), ".plaanisepp", "working-copies");
     }
 
+    static boolean isWorkingCopyPath(Path file) {
+        return file.toAbsolutePath().normalize().startsWith(defaultDirectory().resolve(COPIES_DIRECTORY));
+    }
+
     static LocalPlanWorkingCopyRepository openDefault() throws IOException {
         return new LocalPlanWorkingCopyRepository(defaultDirectory());
     }

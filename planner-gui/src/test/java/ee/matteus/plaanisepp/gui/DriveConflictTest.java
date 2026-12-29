@@ -36,6 +36,17 @@ class DriveConflictTest {
     }
 
     @Test
+    void otherWindowTargetsOnlyAlternativeHeadsEvenIfLocalVersionIsAnOlderBase() {
+        var left = ref("left");
+        var right = ref("right");
+        var third = ref("third");
+        assertEquals(List.of(right), DriveConflictMonitor.otherBranches(List.of(left, right), "left"));
+        assertEquals(List.of(left), DriveConflictMonitor.otherBranches(List.of(left, right), "right"));
+        assertEquals(List.of(left, third), DriveConflictMonitor.otherBranches(List.of(left, right, third), "right"));
+        assertEquals(List.of(left, right), DriveConflictMonitor.otherBranches(List.of(left, right), "old"));
+    }
+
+    @Test
     void checkIsScopedToTheWorkingCopyAndIgnoresUnrelatedBranches() throws Exception {
         var source = new CloudPlanRevision("client", "user", "folder", "folder", "left", "plan",
                 "left", "", "a".repeat(64), Instant.EPOCH);

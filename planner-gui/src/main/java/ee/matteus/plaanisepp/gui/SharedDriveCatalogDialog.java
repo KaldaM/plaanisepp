@@ -38,7 +38,7 @@ final class SharedDriveCatalogDialog {
         return alert.showAndWait().orElse(ButtonType.CANCEL) == retry;
     }
 
-    static Optional<Choice> show(Window owner, SharedDriveCatalog.Listing listing, String currentFolder,
+    static Optional<Choice> show(Window owner, SharedDriveCatalog.Listing listing, CloudPlanRevision source, String planName,
                                  SharedDriveCatalog.PlanRef previousSelection) {
         var dialog = UiTheme.dialog(new Dialog<Choice>());
         dialog.initOwner(owner);
@@ -46,7 +46,7 @@ final class SharedDriveCatalogDialog {
         var open = new ButtonType("Ava plaan", ButtonBar.ButtonData.OK_DONE);
         var register = new ButtonType("Lisa avatud plaan", ButtonBar.ButtonData.OTHER);
         var history = new ButtonType("Versiooniajalugu", ButtonBar.ButtonData.OTHER);
-        var resolve = new ButtonType("Jäta haru aktiivseks", ButtonBar.ButtonData.OTHER);
+        var resolve = new ButtonType("Jäta haru aktiivseks…", ButtonBar.ButtonData.OTHER);
         dialog.getDialogPane().getButtonTypes().setAll(open, history, register, ButtonType.CANCEL);
         if (listing.festivals().stream().anyMatch(festival ->
                 festival.editor() && festival.plans().stream().anyMatch(SharedDriveCatalog.PlanRef::conflict))) {
@@ -63,7 +63,7 @@ final class SharedDriveCatalogDialog {
                 String label = plan.name() + "\n" + plan.details().description();
                 if (plan.conflict()) {
                     String id = plan.fileId();
-                    label += " · Konflikti haru " + id.substring(Math.max(0, id.length() - 8));
+                    label += " · Konflikti haru " + DriveBranchComparison.branchLabel(id);
                 }
                 group.getChildren().add(new TreeItem<>(new Row(label, festival, plan)));
             }
@@ -74,15 +74,22 @@ final class SharedDriveCatalogDialog {
         tree.setPrefSize(560, 310);
         var help = new Label();
         help.setWrapText(true);
-        var compare = new Button("Võrdle versioone…");
+        var newWindow = new Button("Ava uues aknas");
+        newWindow.managedProperty().bind(newWindow.visibleProperty());
+        newWindow.setMinWidth(Button.USE_PREF_SIZE);
+        newWindow.setOnAction(event -> {
+            Row selected = tree.getSelectionModel().getSelectedItem().getValue();
+            dialog.setResult(new Choice(selected.festival(), selected.plan(), Action.OPEN_WINDOW));
+        });
+        var compare = new Button("Võrdle versioone");
         compare.managedProperty().bind(compare.visibleProperty());
         compare.setMinWidth(Button.USE_PREF_SIZE);
         compare.setOnAction(event -> {
             Row selected = tree.getSelectionModel().getSelectedItem().getValue();
-            dialog.setResult(new Choice(selected.festival(), selected.plan(), false, false, false, true));
+            dialog.setResult(new Choice(selected.festival(), selected.plan(), Action.COMPARE));
         });
         HBox.setHgrow(help, Priority.ALWAYS);
-        var content = new VBox(9, new HBox(10, help, compare), tree);
+        var content = new VBox(9, new HBox(10, help, newWindow, compare), tree);
         if (listing.festivals().isEmpty()) {
             var subject = new TextField(listing.subject());
             subject.setEditable(false);
@@ -95,30 +102,33 @@ final class SharedDriveCatalogDialog {
             Row row = selection.get() == null ? null : selection.get().getValue();
             boolean planSelected = row != null && row.plan() != null;
             compare.setVisible(planSelected && row.plan().conflict());
+            newWindow.setVisible(compare.isVisible());
             dialog.getDialogPane().lookupButton(open).setDisable(!planSelected);
             dialog.getDialogPane().lookupButton(history).setDisable(!planSelected);
             if (resolveButton != null) {
                 resolveButton.setDisable(!planSelected || !row.plan().conflict() || !row.festival().editor());
             }
             boolean canRegister = row != null && row.plan() == null
-                    && row.festival().editor() && row.festival().folderId().equals(currentFolder);
+                    && canRegister(row.festival(), source);
             dialog.getDialogPane().lookupButton(register).setDisable(!canRegister);
-            help.setText(registrationHelp(row, currentFolder));
+            help.setText(registrationHelp(row, source, planName));
         };
         selection.addListener((obs, old, item) -> update.run());
         var previousRow = root.getChildren().stream().flatMap(group -> group.getChildren().stream())
                 .filter(item -> previousSelection != null
                         && item.getValue().plan().fileId().equals(previousSelection.fileId()))
                 .findFirst();
-        previousRow.or(() -> root.getChildren().stream()
-                        .filter(item -> item.getValue().festival().editor()
-                                && item.getValue().festival().folderId().equals(currentFolder)).findFirst())
-                .ifPresent(tree.getSelectionModel()::select);
+        var destinations = root.getChildren().stream()
+                .filter(item -> canRegister(item.getValue().festival(), source)).toList();
+        if (previousRow.isPresent()) tree.getSelectionModel().select(previousRow.get());
+        else if (destinations.size() == 1) tree.getSelectionModel().select(destinations.getFirst());
         update.run();
         dialog.setResultConverter(button -> {
             if (selection.get() == null || button == ButtonType.CANCEL) return null;
             Row row = selection.get().getValue();
-            return new Choice(row.festival(), row.plan(), button == register, button == history, button == resolve, false);
+            Action action = button == register ? Action.REGISTER : button == history ? Action.HISTORY
+                    : button == resolve ? Action.RESOLVE : Action.OPEN;
+            return new Choice(row.festival(), row.plan(), action);
         });
         return dialog.showAndWait();
     }
@@ -135,28 +145,34 @@ final class SharedDriveCatalogDialog {
         }
     }
 
-    private static String registrationHelp(Row row, String currentFolder) {
-        if (row != null && row.plan() != null && row.plan().conflict()) {
-            return "Plaanil on mitu aktiivset versiooni. Võrdlus avaneb brauseris ja jätab harud alles.";
-        }
-        if (currentFolder.isEmpty()) {
-            return "Avatud plaani lisamiseks vali kõigepealt „Saada pilve”. Kataloogist saad plaane juba avada.";
-        }
-        if (row == null || row.plan() != null) {
-            return "Avatud plaani lisamiseks vali ülemise taseme festivali rida.";
-        }
-        if (!row.festival().editor()) {
-            return "Sellesse festivali plaani lisamiseks on vaja toimetajaõigust.";
-        }
-        if (!row.festival().folderId().equals(currentFolder)) {
-            return "Avatud plaan on saadetud teise festivali Drive’i kausta.";
-        }
-        return "Vajuta „Lisa avatud plaan”, et siduda selle Drive’i versioon festivaliga „"
-                + row.festival().name() + "”.";
+    static boolean canRegister(SharedDriveCatalog.Festival festival, CloudPlanRevision source) {
+        return festival.editor() && (source == null || (festival.folderId().equals(source.festivalFolderId())
+                && festival.plans().stream().noneMatch(plan -> plan.planId().equals(source.catalogPlanId()))));
     }
 
-    record Choice(SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan,
-                  boolean register, boolean history, boolean resolve, boolean compare) {}
+    private static String registrationHelp(Row row, CloudPlanRevision source, String planName) {
+        if (row != null && row.plan() != null && row.plan().conflict()) {
+            return "Ava valitud haru eraldi aknas või võrdle versioone brauseris.";
+        }
+        if (row == null || row.plan() != null) {
+            return "Avatud plaani lisamiseks vali festivali rida.";
+        }
+        if (!row.festival().editor()) {
+            return "Sellesse festivali saab plaane lisada ainult toimetaja.";
+        }
+        if (source != null && !row.festival().folderId().equals(source.festivalFolderId())) {
+            return "Avatud plaan on saadetud teise festivali Drive’i kausta.";
+        }
+        if (!canRegister(row.festival(), source)) {
+            return "Plaan on juba festivalil olemas. Muudatuste saatmiseks vali „Saada pilve”.";
+        }
+        return "„Lisa avatud plaan” salvestab plaani „" + planName + "” festivali „"
+                + row.festival().name() + "” Drive’i kausta ja lisab selle tiimi loendisse.";
+    }
+
+    enum Action { OPEN, OPEN_WINDOW, REGISTER, HISTORY, RESOLVE, COMPARE }
+
+    record Choice(SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan, Action action) {}
 
     private record Row(String label, SharedDriveCatalog.Festival festival, SharedDriveCatalog.PlanRef plan) {
         @Override public String toString() {

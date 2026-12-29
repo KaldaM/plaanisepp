@@ -814,7 +814,7 @@ public class PlanFileService {
         writePoints(properties, prefix + "routePoints.count", prefix + "routePoint.", connection.routePoints());
     }
 
-    private void writeObject(Properties properties, String prefix, PlannerObject object) {
+    void writeObject(Properties properties, String prefix, PlannerObject object) {
         properties.setProperty(prefix + "id", object.id());
         properties.setProperty(prefix + "name", object.name());
         properties.setProperty(prefix + "x", Double.toString(object.position().x()));
@@ -960,7 +960,7 @@ public class PlanFileService {
         properties.setProperty(prefix + "highFence", Boolean.toString(fenceRow.highFence()));
     }
 
-    private PlannerObject readObject(Properties properties, String prefix) {
+    PlannerObject readObject(Properties properties, String prefix) {
         String type = properties.getProperty(prefix + "type", "TENT");
         PlannerObject object;
         if ("DISTRIBUTION_PANEL".equals(type)) {

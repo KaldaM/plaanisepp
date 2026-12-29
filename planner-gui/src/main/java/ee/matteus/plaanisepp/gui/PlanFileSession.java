@@ -114,7 +114,7 @@ final class PlanFileSession {
         if (lastUsedDirectory != null && lastUsedDirectory.isDirectory()) {
             return lastUsedDirectory;
         }
-        if (currentFile != null
+        if (currentFile != null && !LocalPlanWorkingCopyRepository.isWorkingCopyPath(currentFile.toPath())
                 && currentFile.getParentFile() != null
                 && currentFile.getParentFile().isDirectory()) {
             return currentFile.getParentFile();
@@ -123,7 +123,8 @@ final class PlanFileSession {
     }
 
     void rememberDirectory(File file) {
-        if (file != null && file.getParentFile() != null && file.getParentFile().isDirectory()) {
+        if (file != null && !LocalPlanWorkingCopyRepository.isWorkingCopyPath(file.toPath())
+                && file.getParentFile() != null && file.getParentFile().isDirectory()) {
             lastUsedDirectory = file.getParentFile();
         }
     }

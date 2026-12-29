@@ -256,7 +256,23 @@ final class GoogleDrivePlanImport {
 
     Authorization chooseFestivalFolder(Path configuration, Consumer<URI> openBrowser)
             throws IOException, InterruptedException {
-        return authorize(configuration, openBrowser, null, true, null, false, true);
+        return authorize(configuration, openBrowser, null, true, null, false, "");
+    }
+
+    String driveAccount(String catalogToken) throws IOException {
+        // Drive permission IDs and Google ID token subjects are different identifiers.
+        if (session == null || !catalogToken.equals(catalogIdToken)) {
+            throw new IOException("Google’i konto on vahetunud. Ava tiimi plaanid uuesti.");
+        }
+        return session.account();
+    }
+
+    Authorization festivalAccess(Path configuration, Consumer<URI> openBrowser, String folderId, String expectedAccount,
+                                 boolean requestPermission) throws IOException, InterruptedException {
+        signInToCatalog(configuration, openBrowser);
+        if (!session.account().equals(expectedAccount)) throw new IOException("Tiimi konto on vahetunud. Ava tiimi plaanid uuesti.");
+        if (!requestPermission) return session;
+        return authorize(configuration, openBrowser, null, true, null, false, folderId);
     }
 
     CloudPlanRevision uploadDestination(Path configuration, Consumer<URI> openBrowser,
@@ -290,11 +306,11 @@ final class GoogleDrivePlanImport {
     private Authorization authorize(Path configuration, Consumer<URI> openBrowser, CloudPlanRevision source,
                                     boolean usePicker, String targetFile, boolean catalogSignIn)
             throws IOException, InterruptedException {
-        return authorize(configuration, openBrowser, source, usePicker, targetFile, catalogSignIn, false);
+        return authorize(configuration, openBrowser, source, usePicker, targetFile, catalogSignIn, null);
     }
 
     private Authorization authorize(Path configuration, Consumer<URI> openBrowser, CloudPlanRevision source,
-                                    boolean usePicker, String targetFile, boolean catalogSignIn, boolean chooseFolder)
+                                    boolean usePicker, String targetFile, boolean catalogSignIn, String selectedFolder)
             throws IOException, InterruptedException {
         if (!usePicker && source != null && !source.fileId().matches("[A-Za-z0-9_-]+")) {
             throw new IOException("Registris olev Drive’i faili ID ei ole korrektne.");
@@ -356,11 +372,13 @@ final class GoogleDrivePlanImport {
             }
             if (targetFile != null) {
                 parameters.put("file_ids", targetFile);
-            } else if (usePicker && (source != null || chooseFolder)) {
+            } else if (usePicker && (source != null || selectedFolder != null)) {
                 parameters.put("allow_folder_selection", "true");
                 parameters.put("mimetypes", "application/vnd.google-apps.folder");
                 if (source != null) {
                     parameters.put("file_ids", source.festivalFolderId());
+                } else if (!selectedFolder.isBlank()) {
+                    parameters.put("file_ids", selectedFolder);
                 }
             }
             openBrowser.accept(URI.create("https://accounts.google.com/o/oauth2/v2/auth?" + form(parameters)));
@@ -381,7 +399,14 @@ final class GoogleDrivePlanImport {
         if (targetFile == null && usePicker && source != null && !source.festivalFolderId().equals(picked.fileId())) {
             throw new IOException("Vali plaani algne festivalikaust.");
         }
-        var result = accept(clientId, credentials, picked.fileId(), source == null ? null : source.accountSub());
+        String account = source == null ? null : source.accountSub();
+        if (selectedFolder != null && !selectedFolder.isBlank()) {
+            if (!selectedFolder.equals(picked.fileId())) {
+                throw new IOException("Vali tiimi kataloogis valitud festivali Drive’i kaust.");
+            }
+            account = session.account();
+        }
+        var result = accept(clientId, credentials, picked.fileId(), account);
         remember(result, credentials.path("refresh_token").asText(""));
         return result;
     }

@@ -4,10 +4,11 @@ import ee.matteus.plaanisepp.core.map.BaseMapBounds;
 import ee.matteus.plaanisepp.core.map.BaseMapDownload;
 import ee.matteus.plaanisepp.core.map.MaaAmetWmsClient;
 import ee.matteus.plaanisepp.core.map.RegularMapStyle;
+import javafx.animation.PauseTransition;
+import javafx.concurrent.Task;
+import javafx.event.ActionEvent;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.application.Platform;
-import javafx.animation.PauseTransition;
 import javafx.scene.Cursor;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -35,7 +36,6 @@ import javafx.util.Duration;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicLong;
 
 final class BaseMapSelectionDialog {
     private static final int PREVIEW_WIDTH = 900;
@@ -54,7 +54,9 @@ final class BaseMapSelectionDialog {
     private final ComboBox<RegularMapStyle> regularMapStyle = new ComboBox<>();
     private final ToggleButton regularPreviewButton = new ToggleButton("Tavakaart");
     private final ToggleButton orthophotoPreviewButton = new ToggleButton("Ortofoto");
-    private final AtomicLong previewRequestVersion = new AtomicLong();
+    private final Label previewStatus = new Label();
+    private Task<Image> previewTask;
+    private Task<BaseMapDownload> downloadTask;
     private final PauseTransition previewLoadDebounce = new PauseTransition(Duration.millis(180));
     private double centerX = INITIAL_CENTER_X;
     private double centerY = INITIAL_CENTER_Y;
@@ -84,7 +86,8 @@ final class BaseMapSelectionDialog {
         Dialog<BaseMapDownload> dialog = UiTheme.dialog(new Dialog<>());
         dialog.initOwner(owner);
         dialog.setTitle("Määra aluskaart päriskaardilt");
-        dialog.setHeaderText("Lohista ja suumi kaarti. Raami sees olev ala lisatakse plaani.");
+        String instructions = "Lohista ja suumi kaarti. Raami sees olev ala lisatakse plaani.";
+        dialog.setHeaderText(instructions);
         ButtonType downloadType = new ButtonType("Laadi aluskaardid", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(downloadType, ButtonType.CANCEL);
 
@@ -98,14 +101,20 @@ final class BaseMapSelectionDialog {
         frame.setMouseTransparent(true);
         Label hint = new Label("Valitud ala");
         hint.getStyleClass().add("map-selection-hint");
-        StackPane map = new StackPane(preview, frame, hint);
+        StackPane map = new StackPane(preview, frame, hint, previewStatus);
+        previewStatus.getStyleClass().add("map-selection-hint");
+        previewStatus.setMouseTransparent(true);
+        previewStatus.setWrapText(true);
+        previewStatus.setMaxWidth(PREVIEW_WIDTH - 20);
+        StackPane.setAlignment(previewStatus, Pos.BOTTOM_LEFT);
+        StackPane.setMargin(previewStatus, new Insets(8));
         StackPane.setAlignment(hint, Pos.TOP_LEFT);
         StackPane.setMargin(hint, new Insets(8));
         map.setMinSize(PREVIEW_WIDTH, PREVIEW_HEIGHT);
         map.setPrefSize(PREVIEW_WIDTH, PREVIEW_HEIGHT);
         map.setMaxSize(PREVIEW_WIDTH, PREVIEW_HEIGHT);
         map.setClip(new Rectangle(PREVIEW_WIDTH, PREVIEW_HEIGHT));
-        installNavigation(map, dialog);
+        installNavigation(map);
 
         pixelsPerMetreField.setPrefColumnCount(7);
         pixelsPerMetreField.textProperty().addListener((observable, oldValue, newValue) -> refreshLabels());
@@ -121,18 +130,18 @@ final class BaseMapSelectionDialog {
         pixelsPerMetreField.setDisable(true);
         regularMapStyle.getItems().addAll(RegularMapStyle.values());
         regularMapStyle.setValue(RegularMapStyle.GRAYSCALE);
-        regularMapStyle.setOnAction(event -> loadPreview(dialog));
+        regularMapStyle.setOnAction(event -> loadPreview());
         ToggleGroup previewType = new ToggleGroup();
         regularPreviewButton.setToggleGroup(previewType);
         orthophotoPreviewButton.setToggleGroup(previewType);
         regularPreviewButton.setSelected(true);
         regularPreviewButton.setOnAction(event -> {
             regularMapStyle.setDisable(false);
-            loadPreview(dialog);
+            loadPreview();
         });
         orthophotoPreviewButton.setOnAction(event -> {
             regularMapStyle.setDisable(true);
-            loadPreview(dialog);
+            loadPreview();
         });
         GridPane settings = new GridPane();
         settings.setHgap(10);
@@ -153,34 +162,50 @@ final class BaseMapSelectionDialog {
         dialog.getDialogPane().setPrefWidth(PREVIEW_WIDTH + 40);
         updateOptimalResolution();
         refreshLabels();
-        loadPreview(dialog);
+        loadPreview();
 
-        dialog.setResultConverter(button -> {
-            if (button != downloadType) {
-                return null;
-            }
+        var download = dialog.getDialogPane().lookupButton(downloadType);
+        dialog.setResultConverter(button -> null);
+        download.addEventFilter(ActionEvent.ACTION, event -> {
+            event.consume();
+            int[] dimensions;
             try {
-                int[] dimensions = outputDimensions();
-                dialog.getDialogPane().setCursor(Cursor.WAIT);
-                return client.download(bounds(), dimensions[0], dimensions[1], regularMapStyle.getValue());
-            } catch (IOException | InterruptedException | IllegalArgumentException exception) {
-                if (exception instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
-                showError("Aluskaartide allalaadimine ebaõnnestus", exception.getMessage());
-                return null;
-            } finally {
-                dialog.getDialogPane().setCursor(Cursor.DEFAULT);
+                dimensions = outputDimensions();
+            } catch (IllegalArgumentException failure) {
+                showError("Aluskaartide allalaadimine ebaõnnestus", failure.getMessage());
+                return;
             }
+            cancelPreview();
+            var area = bounds();
+            var style = regularMapStyle.getValue();
+            content.setDisable(true);
+            download.setDisable(true);
+            dialog.setHeaderText("Laadin põhikaarti ja ortofotot. Laadimise saad tühistada.");
+            downloadTask = new Task<>() {
+                @Override protected BaseMapDownload call() throws IOException, InterruptedException {
+                    return client.download(area, dimensions[0], dimensions[1], style);
+                }
+            };
+            downloadTask.setOnSucceeded(done -> dialog.setResult(downloadTask.getValue()));
+            downloadTask.setOnFailed(done -> {
+                content.setDisable(false);
+                download.setDisable(false);
+                dialog.setHeaderText(instructions);
+                showError("Aluskaartide allalaadimine ebaõnnestus", downloadTask.getException().getMessage());
+            });
+            Thread.startVirtualThread(downloadTask);
+        });
+        dialog.setOnHidden(event -> {
+            cancelPreview();
+            if (downloadTask != null) downloadTask.cancel();
         });
         return dialog.showAndWait();
     }
 
-    private void installNavigation(StackPane map, Dialog<?> dialog) {
+    private void installNavigation(StackPane map) {
         map.setOnMousePressed(event -> {
             if (event.getButton() != MouseButton.PRIMARY) return;
-            previewLoadDebounce.stop();
-            previewRequestVersion.incrementAndGet();
+            cancelPreview();
             dragStartX = event.getX();
             dragStartY = event.getY();
             dragCenterX = centerX;
@@ -203,7 +228,7 @@ final class BaseMapSelectionDialog {
         map.setOnMouseReleased(event -> {
             preview.setCursor(Cursor.OPEN_HAND);
             if (event.getButton() == MouseButton.PRIMARY) {
-                loadPreview(null);
+                schedulePreviewLoad();
             }
         });
         map.setOnScroll(event -> {
@@ -225,14 +250,14 @@ final class BaseMapSelectionDialog {
             preview.setScaleY(preview.getScaleY() * visualScale);
             if (automaticResolution.isSelected()) updateOptimalResolution();
             refreshLabels();
-            schedulePreviewLoad(dialog);
+            schedulePreviewLoad();
             event.consume();
         });
     }
 
-    private void schedulePreviewLoad(Dialog<?> dialog) {
-        previewRequestVersion.incrementAndGet();
-        previewLoadDebounce.setOnFinished(event -> loadPreview(dialog));
+    private void schedulePreviewLoad() {
+        cancelPreview();
+        previewLoadDebounce.setOnFinished(event -> loadPreview());
         previewLoadDebounce.playFromStart();
     }
 
@@ -298,44 +323,43 @@ final class BaseMapSelectionDialog {
         }
     }
 
-    private void loadPreview(Dialog<?> dialog) {
-        long requestVersion = previewRequestVersion.incrementAndGet();
-        BaseMapBounds requestedBounds = previewBounds();
-        RegularMapStyle requestedStyle = regularMapStyle.getValue();
-        boolean orthophoto = orthophotoPreviewButton.isSelected();
-        if (dialog != null) dialog.getDialogPane().setCursor(Cursor.WAIT);
-        Thread.startVirtualThread(() -> {
-            try {
-                byte[] data = orthophoto
-                        ? client.downloadOrthophotoPreview(
-                                requestedBounds,
-                                (int) (PREVIEW_WIDTH * PREVIEW_BUFFER_FACTOR),
-                                (int) (PREVIEW_HEIGHT * PREVIEW_BUFFER_FACTOR)
-                        )
-                        : client.downloadPreview(
-                                requestedBounds,
-                                (int) (PREVIEW_WIDTH * PREVIEW_BUFFER_FACTOR),
-                                (int) (PREVIEW_HEIGHT * PREVIEW_BUFFER_FACTOR),
-                                requestedStyle
-                        );
-                Platform.runLater(() -> {
-                    if (previewRequestVersion.get() != requestVersion) return;
-                    preview.setImage(new Image(new ByteArrayInputStream(data)));
-                    preview.setTranslateX(0);
-                    preview.setTranslateY(0);
-                    preview.setScaleX(1);
-                    preview.setScaleY(1);
-                    if (dialog != null) dialog.getDialogPane().setCursor(Cursor.DEFAULT);
-                });
-            } catch (IOException | InterruptedException exception) {
-                if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
-                Platform.runLater(() -> {
-                    if (previewRequestVersion.get() != requestVersion) return;
-                    if (dialog != null) dialog.getDialogPane().setCursor(Cursor.DEFAULT);
-                    showError("Kaardi laadimine ebaõnnestus", exception.getMessage());
-                });
+    private void cancelPreview() {
+        previewLoadDebounce.stop();
+        if (previewTask != null) previewTask.cancel();
+        previewTask = null;
+        previewStatus.setVisible(false);
+    }
+
+    private void loadPreview() {
+        cancelPreview();
+        var area = previewBounds();
+        var style = regularMapStyle.getValue();
+        boolean ortho = orthophotoPreviewButton.isSelected();
+        previewStatus.setText("Laadin eelvaadet");
+        previewStatus.setVisible(true);
+        var task = new Task<Image>() {
+            @Override protected Image call() throws IOException, InterruptedException {
+                int width = (int) (PREVIEW_WIDTH * PREVIEW_BUFFER_FACTOR);
+                int height = (int) (PREVIEW_HEIGHT * PREVIEW_BUFFER_FACTOR);
+                byte[] data = ortho ? client.downloadOrthophotoPreview(area, width, height)
+                        : client.downloadPreview(area, width, height, style);
+                return new Image(new ByteArrayInputStream(data));
             }
+        };
+        previewTask = task;
+        task.setOnSucceeded(event -> {
+            if (previewTask != task) return;
+            preview.setImage(task.getValue());
+            preview.setTranslateX(0);
+            preview.setTranslateY(0);
+            preview.setScaleX(1);
+            preview.setScaleY(1);
+            previewStatus.setVisible(false);
         });
+        task.setOnFailed(event -> {
+            if (previewTask == task) previewStatus.setText("Eelvaade ebaõnnestus. " + task.getException().getMessage());
+        });
+        Thread.startVirtualThread(task);
     }
 
     private static void showError(String title, String message) {

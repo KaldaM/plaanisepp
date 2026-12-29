@@ -10,6 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanDocumentStateTest {
     @Test
+    void cloudWindowShowsPlanNameInsteadOfInternalFileId() {
+        File file = LocalPlanWorkingCopyRepository.defaultDirectory().resolve("plans/uuid.pplan").toFile();
+        assertEquals("Plaanisepp - Pilvekatse3 · Drive’i töökoopia",
+                new PlanDocumentState().windowTitle(file, "", "Pilvekatse3"));
+    }
+
+    @Test
     void failedSavePreservesLastSuccessAndDirtyState() {
         PlanDocumentState state = new PlanDocumentState();
         state.saveSucceeded();

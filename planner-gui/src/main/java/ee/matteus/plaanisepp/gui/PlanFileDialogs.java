@@ -17,22 +17,20 @@ final class PlanFileDialogs {
         return Optional.ofNullable(fileChooser.showOpenDialog(owner));
     }
 
-    static Optional<File> choosePlanToSave(Stage owner, File initialDirectory, File currentPlanFile) {
+    static Optional<File> choosePlanToSave(Stage owner, File initialDirectory, String suggestedName) {
         FileChooser fileChooser = createPlanFileChooser(initialDirectory);
-        if (currentPlanFile != null) {
-            fileChooser.setInitialFileName(currentPlanFile.getName());
-        }
+        fileChooser.setInitialFileName(suggestedName);
         return Optional.ofNullable(fileChooser.showSaveDialog(owner))
                 .map(PlanFileNames::ensurePlanExtension);
     }
 
     enum ConflictChoice { SAVE_COPY, RELOAD, CANCEL }
 
-    static ConflictChoice localConflict(Stage owner, File file) {
+    static ConflictChoice localConflict(Stage owner, File file, String displayName) {
         Alert alert = UiTheme.dialog(new Alert(Alert.AlertType.WARNING));
         alert.initOwner(owner);
         alert.setTitle("Kohalik salvestuskonflikt");
-        alert.setHeaderText("Fail „" + file.getName() + "“ on muutunud või eemaldatud");
+        alert.setHeaderText("Fail „" + displayName + "“ on muutunud või eemaldatud");
         alert.setContentText("Sinu muudatused on selles aknas alles. Salvesta need uue nimega või jätka "
                 + "muutmist. Kettalt uuesti avades kaotad selle akna salvestamata muudatused.");
         var copy = new ButtonType("Salvesta koopia…");
@@ -46,10 +44,10 @@ final class PlanFileDialogs {
         return ConflictChoice.CANCEL;
     }
 
-    static Optional<File> chooseCopy(Stage owner, File original) {
-        var chooser = createPlanFileChooser(original.getAbsoluteFile().getParentFile());
+    static Optional<File> chooseCopy(Stage owner, File initialDirectory, String displayName) {
+        var chooser = createPlanFileChooser(initialDirectory);
         chooser.setTitle("Salvesta koopia uue nimega");
-        chooser.setInitialFileName(original.getName().replaceFirst("(?i)\\.pplan$", "") + " – koopia.pplan");
+        chooser.setInitialFileName(displayName.replaceFirst("(?i)\\.pplan$", "") + " – koopia.pplan");
         return Optional.ofNullable(chooser.showSaveDialog(owner)).map(PlanFileNames::ensurePlanExtension);
     }
 

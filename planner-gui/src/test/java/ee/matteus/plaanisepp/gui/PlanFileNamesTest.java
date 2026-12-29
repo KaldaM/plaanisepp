@@ -9,6 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 class PlanFileNamesTest {
     @Test
+    void suggestsPlanNameWithoutPathSeparatorsOrRepeatedExtension() {
+        assertEquals("Öölaulupidu.pplan", PlanFileNames.suggestedName(" Öölaulupidu "));
+        assertEquals("A_B.pplan", PlanFileNames.suggestedName("A/B.pplan"));
+        assertEquals("Plaan.pplan", PlanFileNames.suggestedName("  "));
+    }
+
+    @Test
     void addsPlanExtensionWhenItIsMissing() {
         File selectedFile = new File("plaan");
 
