@@ -302,6 +302,47 @@ class GoogleDrivePlanImportTest {
     }
 
     @Test
+    void manualRetryCanFailAgainThenRestoreWithoutOpeningAPlan() throws Exception {
+        startGoogle();
+        restart().chooseAccount(config, this::approve);
+        var drive = restart();
+        assertFalse(drive.canRetryConnection(Instant.now()));
+        int port = server.getAddress().getPort();
+        server.stop(0);
+        server = null;
+        assertThrows(IOException.class, () -> drive.restore(config));
+        assertTrue(drive.canRetryConnection(Instant.now()));
+        assertThrows(IOException.class, () -> drive.retryConnection(config));
+        assertTrue(drive.canRetryConnection(Instant.now()));
+        startGoogle(port);
+        assertTrue(drive.retryConnection(config));
+        assertEquals("Mari", drive.accountStatus(Instant.now()));
+        assertEquals("id-2", drive.cachedCatalogToken(Instant.now()));
+        assertFalse(drive.canRetryConnection(Instant.now()));
+        assertFalse(drive.retryConnection(config));
+        assertEquals(2, grants.size());
+    }
+
+    @Test
+    void sessionOnlyRetryChecksDriveWithoutSelectingAnAccount() throws Exception {
+        startGoogle();
+        store.unavailable = true;
+        var drive = restart();
+        drive.chooseAccount(config, this::approve);
+        int port = server.getAddress().getPort();
+        server.stop(0);
+        server = null;
+        assertThrows(IOException.class, () -> drive.readJson(drive.get("about", "access")));
+        assertTrue(drive.canRetryConnection(Instant.now()));
+        assertFalse(drive.canRetryConnection(Instant.now().plusSeconds(3700)));
+        startGoogle(port);
+        assertTrue(drive.retryConnection(config));
+        assertFalse(drive.canRetryConnection(Instant.now()));
+        assertEquals("id-1", drive.cachedCatalogToken(Instant.now()));
+        assertEquals(1, grants.size());
+    }
+
+    @Test
     void temporaryFailureKeepsTheGrantButRevocationClearsIt() throws Exception {
         startGoogle();
         restart().chooseAccount(config, this::approve);

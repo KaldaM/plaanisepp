@@ -94,8 +94,12 @@ final class GoogleDrivePlanImport {
         return session != null && session.identity().expiresAt().isAfter(now) ? session.identity() : null;
     }
 
+    boolean canRetryConnection(Instant now) {
+        return connectionUnavailable && (remembered || activeAccount(now) != null);
+    }
+
     String accountStatus(Instant now) {
-        if (connectionUnavailable && (remembered || session != null)) return "Ühendus puudub";
+        if (canRetryConnection(now)) return "Ühendus puudub";
         var account = activeAccount(now);
         return account == null ? "Sisse logimata" : account.label();
     }
@@ -386,6 +390,14 @@ final class GoogleDrivePlanImport {
         return HttpRequest.newBuilder(tokenEndpoint).timeout(REQUEST_TIMEOUT)
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(form(fields))).build();
+    }
+
+    boolean retryConnection(Path configuration) throws IOException, InterruptedException {
+        if (!canRetryConnection(Instant.now())) return false;
+        if (remembered) return restore(configuration);
+        // A session-only login can still check Drive until its access token expires.
+        readJson(get("about?fields=user(permissionId)", session.token()));
+        return true;
     }
 
     // Never open a browser from startup or a timer. Only an explicit cloud action may do that.

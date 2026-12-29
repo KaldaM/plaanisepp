@@ -15437,6 +15437,11 @@ public class PlaaniseppApp extends Application {
                 items.add(temporary);
             }
         }
+        if (googleDrive.canRetryConnection(Instant.now())) {
+            MenuItem retry = new MenuItem("Proovi uuesti");
+            retry.setOnAction(event -> restoreGoogleAccount(true));
+            items.add(retry);
+        }
         MenuItem signIn = new MenuItem(account == null ? "Logi Google’iga sisse…" : "Vaheta Google’i kontot…");
         signIn.setOnAction(event -> chooseGoogleAccount());
         MenuItem team = new MenuItem("Tiimi pilveplaanid…");
@@ -15462,15 +15467,28 @@ public class PlaaniseppApp extends Application {
     }
 
     private void restoreGoogleAccount() {
+        restoreGoogleAccount(false);
+    }
+
+    private void restoreGoogleAccount(boolean retry) {
+        if (driveWorker != null) return;
         File configuration = savedGoogleConfiguration();
-        if (configuration == null || driveWorker != null) return;
+        if (configuration == null) {
+            if (retry) setDriveStatus("Vali Google’i menüüst sisselogimise seadistus (JSON).", true);
+            return;
+        }
         var task = new javafx.concurrent.Task<Boolean>() {
             @Override
             protected Boolean call() throws IOException, InterruptedException {
-                return googleDrive.restore(configuration.toPath());
+                return retry ? googleDrive.retryConnection(configuration.toPath())
+                        : googleDrive.restore(configuration.toPath());
             }
         };
-        runDriveTask(task, "Taastan Google’i seanssi…", ignored -> driveStatusLabel.setVisible(false));
+        runDriveTask(task, "Taastan Google’i seanssi…", restored -> {
+            if (!retry) driveStatusLabel.setVisible(false);
+            else if (restored) setDriveStatus("Google’i ühendus taastatud.", false);
+            else setDriveStatus("Seanssi ei saanud taastada. Logi Google’iga uuesti sisse.", true);
+        });
     }
 
     private void signOutGoogleAccount() {
